@@ -934,7 +934,7 @@ function column(col) {
   const list = h("div", { class: "cards", "data-col": col.id });
   let lastDay = null;
   // demandas da equipe esperando resposta: em cima, na coluna onde vão ficar ao aceitar
-  const asks = askTasks().filter((t) => col.kind === (!t.due_date ? "radar" : datesForToday(t) ? "today" : "normal") && visible(t)).sort(byDate);
+  const asks = askTasks().filter((t) => col.kind === (datesForToday(t) ? "today" : t.ask.far ? "radar" : "normal") && visible(t)).sort(byDate);
   list.append(...asks.map(askCard));
   shown.forEach((t) => {
     if (col.kind === "done" && t.completed_at) { // separador por dia: Hoje, Ontem, seg 07/12…

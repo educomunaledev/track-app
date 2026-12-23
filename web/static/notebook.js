@@ -8,6 +8,8 @@ import { exportDialog } from "./nbexport.js";
 import { calendarGoTo } from "./calendar.js";
 import { renderStickies, loadStickies, stickyCount, flushStickies, addSticky } from "./stickies.js";
 import { sideMini, setSideMini } from "./sidebar.js";
+import { tellBox } from "./suggest.js";
+import { LINE, lines, oneEach, okAttr, stripMarks, unmark } from "./nblines.js";
 
 const N = { pages: [], books: [], page: null, book: 0,  // book = caderno clicado (ou o da página aberta)
   ed: null, root: null, shell: null, list: null, range: null,
@@ -21,7 +23,7 @@ const KEEP = new Set(["P", "DIV", "BR", "SPAN", "B", "STRONG", "I", "EM", "U", "
 const DROP = new Set(["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "LINK", "META", "TITLE", "HEAD",
   "NOSCRIPT", "TEMPLATE", "FORM", "INPUT", "BUTTON", "TEXTAREA", "SELECT", "VIDEO", "AUDIO", "CANVAS"]);
 const ATTRS = {
-  "*": ["style", "class", "colspan", "rowspan", "data-task", "data-owner", "data-to", "data-tag"],
+  "*": ["style", "class", "colspan", "rowspan", "data-task", "data-owner", "data-to", "data-req", "data-due", "data-tag"],
   LI: ["data-done"], TABLE: ["data-month"], TD: ["data-date"], A: ["href", "data-page", "data-sid"], SPAN: ["data-person"],
   H1: ["data-fold"], H2: ["data-fold"], H3: ["data-fold"], IMG: ["src", "alt", "width"], FIGURE: ["data-h", "contenteditable"],
   SVG: ["viewbox", "xmlns", "preserveaspectratio"],
@@ -50,7 +52,8 @@ function walk(node, keepColors) {
       // trecho que virou tarefa: só um número, e não vale em texto vindo de fora
       if (n === "data-task" && (!keepColors || !/^\d+$/.test(a.value))) { el.removeAttribute(a.name); continue; }
       if (n === "href" && !/^(https?:|mailto:)/i.test(a.value.trim())) el.removeAttribute(a.name);
-      if (n === "data-to" && a.value.length > 120) el.removeAttribute(a.name);
+      if (n === "data-to" && (!keepColors || a.value.length > 120)) el.removeAttribute(a.name);
+      if ((n === "data-req" || n === "data-due") && (!keepColors || !okAttr(n, a.value))) el.removeAttribute(a.name);
       if (n === "data-tag" && !TAGS.some((t) => t[0] === a.value)) el.removeAttribute(a.name);
       if (n === "data-fold" && a.value !== "1") el.removeAttribute(a.name);
       if (n === "data-page" && !/^\d+$/.test(a.value)) el.removeAttribute(a.name);
@@ -68,7 +71,7 @@ function walk(node, keepColors) {
       if (keep.length) el.setAttribute("style", keep.join("; ")); else el.removeAttribute("style");
     }
     if (el.hasAttribute("class")) {
-      const c = (el.getAttribute("class") || "").split(/\s+/).filter((x) => x.startsWith("nb-"));
+      const c = (el.getAttribute("class") || "").split(/\s+/).filter((x) => x.startsWith("nb-") && (keepColors || x !== "nb-sent"));
       if (c.length) el.setAttribute("class", c.join(" ")); else el.removeAttribute("class");
     }
     walk(el, keepColors);
@@ -1263,7 +1266,7 @@ async function openPage(id, focusTitle = false) {
 // ------------------------------------------------------------ página
 function drawPage(focusTitle) {
   const p = N.page;
-  N.img = null; N.painter = null;
+  N.img = null; N.painter = null; N.pen = null;
   const title = N.titleIn = h("input", { class: "nb-title", type: "text", value: p.title, placeholder: "Sem título", maxlength: "120",
     "aria-label": "Título da página", oninput: (e) => saveTitle(e.target.value),
     onkeydown: (e) => { if (e.key === "Enter" || e.key === "ArrowDown") { e.preventDefault(); N.ed.focus(); } } });
@@ -1296,6 +1299,7 @@ function drawPage(focusTitle) {
   drawTeamBar();
   syncFocusBtn();
   wireEditor();
+  N.lines.sync(700);
   if (focusTitle && !p.title) title.focus();
 }
 function drawCrumb() {
@@ -1592,6 +1596,7 @@ function swapIn(html) {
   }
   if (sc) sc.scrollTop = top;
   if (N.peers?.length) paintPeers(N.peers);
+  N.lines.sync(1500);
 }
 /** Onde o cursor fica depois que o texto da mesma linha mudou: alguém escreveu antes dele = anda junto. */
 function moved(a, b, o) {
@@ -1657,7 +1662,7 @@ addEventListener("pagehide", () => {
 async function duplicate(id = N.page?.id) {
   await flush();
   const src = N.page?.id === id ? N.page : await api("GET", `/api/notebook/${id}`);
-  const p = await api("POST", "/api/notebook", { title: `${src.title || "Sem título"} (cópia)`, content: src.content,
+  const p = await api("POST", "/api/notebook", { title: `${src.title || "Sem título"} (cópia)`, content: stripMarks(src.content),
     icon: src.icon, book_id: src.book_id, paper: src.paper });
   await loadList();
   await openPage(p.id);
@@ -1725,7 +1730,7 @@ function wireEditor() {
   ed.addEventListener("compositionend", () => { N.composing = false; });
   ed.addEventListener("input", (e) => {
     if (!ed.firstChild) ed.innerHTML = "<p><br></p>";
-    oneLinkEach();
+    oneEach(ed, cellDate, e.inputType === "insertParagraph" ? caretEl() : null);
     fixLink();
     const paste = e.inputType === "insertFromPaste";
     if (paste || N.pasting || e.inputType === "insertParagraph" || (e.inputType === "insertText" && /\s$/.test(e.data || ""))) linkAll(true, paste || N.pasting);
@@ -1734,16 +1739,23 @@ function wireEditor() {
     changed();
   });
   ed.addEventListener("keydown", onKey);
-  ed.addEventListener("copy", rememberCopy);
-  ed.addEventListener("cut", rememberCopy);
+  ed.addEventListener("copy", () => rememberCopy(false));
+  ed.addEventListener("cut", () => rememberCopy(true));
+  ed.addEventListener("pointerdown", (e) => N.lines.down(e));
   ed.addEventListener("paste", onPaste);
   ed.addEventListener("drop", onDrop);
   ed.addEventListener("mousedown", (e) => {
+    if (!e.button && !e.shiftKey && N.lines.hit(e)) e.preventDefault(); // linha designada: clicar abre, arrastar muda o dia
     const li = e.target.closest?.(".nb-check > li");
     if (li && e.clientX - li.getBoundingClientRect().left < 24) e.preventDefault(); // clicar na caixinha não move o cursor
     if (foldHit(e)) e.preventDefault();
   });
   ed.addEventListener("click", (e) => {
+    if (N.lines.wasDrag()) return;
+    const inked = N.pen && !e.shiftKey && planLine(e.target);
+    if (inked?.closest(".nb-cal td[data-date]") && inked.textContent.trim()) { e.preventDefault(); paintLine(inked, N.pen); return; }
+    const demand = !e.shiftKey && N.lines.hit(e);
+    if (demand) { e.preventDefault(); N.lines.open(demand); return; }
     if (e.target.tagName === "IMG" && !e.target.closest("figure")) { pickImg(e.target); return; }
     hideImg();
     const hd = foldHit(e);
@@ -1756,22 +1768,23 @@ function wireEditor() {
       changed();
       return;
     }
-    const linked = e.target.closest?.("[data-task]");
-    if (linked && (e.ctrlKey || onPencil(linked, e))) { e.preventDefault(); openLinked(linked); return; }
+    const linked = e.target.closest?.(LINE);
+    if (linked && (e.ctrlKey || onPencil(linked, e))) { e.preventDefault(); N.lines.open(linked); return; }
     const a = e.target.closest?.("a[href]");
     if (a && getSelection().isCollapsed) { e.preventDefault(); openLink(a.href); return; }
     const fig = e.target.closest?.("figure.nb-draw");
     if (fig) editDrawing(fig);
   });
   ed.addEventListener("mousemove", (e) => {
-    const linked = e.target.closest?.("[data-task]");
-    const on = !!linked && onPencil(linked, e);
+    const linked = e.target.closest?.(LINE), demand = !!linked && !!N.lines.hit(e);
+    const on = demand || (!!linked && onPencil(linked, e));
     ed.classList.toggle("on-pencil", on);
-    const tip = on ? "Abrir a tarefa para editar" : e.target.closest?.("a.nb-plink") ? "Clique para abrir a página"
+    const tip = demand ? "Clique para abrir · arraste para mudar o dia · botão direito para trocar a pessoa ou excluir" : on ? "Abrir a tarefa para editar" : e.target.closest?.("a.nb-plink") ? "Clique para abrir a página"
       : e.target.closest?.("a[href]") ? "Clique para abrir no navegador" : foldHit(e) ? "Recolher ou mostrar o que vem embaixo deste título" : "";
     if (ed.title !== tip) ed.title = tip;
   });
   ed.addEventListener("contextmenu", cellMenu);
+  ed.addEventListener("input", penInput);
   ed.addEventListener("input", () => { if (N.tcur) placeTableFloat(); if (N.img) placeImg(); });
   ed.addEventListener("mouseup", () => { if (N.painter) setTimeout(paintSelection, 0); });
   ed.addEventListener("dblclick", (e) => { const fig = e.target.closest?.("figure.nb-draw"); if (fig) editDrawing(fig); });
@@ -1810,7 +1823,7 @@ function fixLink() {
   const x = a && findLinks(a.textContent.trim())[0];
   if (x && x.text === a.textContent.trim() && a.href !== new URL(x.url).href) a.href = x.url;
 }
-function rememberCopy() { N.copied = getSelection().toString(); }
+function rememberCopy(cut) { N.copied = getSelection().toString(); N.cutFrom = cut ? N.page?.id : null; }
 
 function onKey(e) {
   const k = e.key, ctrl = e.ctrlKey || e.metaKey;
@@ -1822,6 +1835,7 @@ function onKey(e) {
   if (ctrl && e.altKey && /^[0-3]$/.test(k)) { e.preventDefault(); block(k === "0" ? "p" : `h${k}`); return; }
   if (ctrl && e.altKey && k.toLowerCase() === "t") { e.preventDefault(); toTask(); return; }
   if (ctrl && e.shiftKey && !e.altKey && k.toLowerCase() === "c") { e.preventDefault(); togglePainter(false); return; }
+  if (k === "Escape" && N.pen) { e.preventDefault(); e.stopPropagation(); setPen(null); return; }
   if (k === "Escape" && N.painter) { e.preventDefault(); e.stopPropagation(); stopPainter(); return; }
   if (k === "Escape" && N.img) { e.preventDefault(); e.stopPropagation(); hideImg(); return; }
   if (k === "Tab") {
@@ -1949,7 +1963,10 @@ function checklist() {
 
 function rememberPaste(html, text) {
   const own = N.copied && text && text.trim() === N.copied.trim();
-  return clean(html, own); // vindo de fora: tira cores (texto branco de site escuro sumia no tema claro)
+  const out = clean(html, own);
+  if (N.cutFrom !== N.page?.id) return stripMarks(out);
+  N.cutFrom = null; // recortar e colar na mesma página leva a demanda junto (uma vez)
+  return stripMarks(out, true); // vindo de fora: tira cores (texto branco de site escuro sumia no tema claro)
 }
 function onPaste(e) {
   const cd = e.clipboardData;
@@ -2081,13 +2098,16 @@ function editDrawing(fig) {
 }
 
 // ------------------------------------------------------------ virar tarefa
+N.lines = lines({ ed: () => (S.view === "notebook" && N.ed?.isConnected ? N.ed : null), page: () => N.page, team: () => teamPage(), cellDate: (td) => cellDate(td), planLine: (el) => planLine(el),
+  changed: () => changed(), save: () => save(), hold: (on) => { N.hold = on; }, held: () => held(), askWho: (o) => askWho(o) });
+document.addEventListener("track:task-closed", () => N.lines.sync(300));
 // A tarefa nasce e a ficha completa já abre (prazo, prioridade, lembrete...). O trecho da página fica
 // ligado a ela (data-task): o ✎ no fim (ou Ctrl+clique, ou "Virar tarefa" de novo) abre para editar.
 async function toTask() {
   restore();
   const sel = getSelection();
-  const linked = caretEl()?.closest("[data-task]");
-  if (linked && N.ed.contains(linked)) { openLinked(linked); return; }
+  const linked = caretEl()?.closest(LINE);
+  if (linked && N.ed.contains(linked)) { N.lines.open(linked); return; }
   if (!sel.isCollapsed && N.ed.contains(sel.anchorNode)) { // vários dias selecionados: uma tarefa por linha
     const r = sel.getRangeAt(0).cloneRange();
     if ([...N.ed.querySelectorAll(".nb-cal td[data-date]")].filter((x) => r.intersectsNode(x) && !/^\s*$/.test(textIn(r, x))).length > 1) { sendPlan(r); return; }
@@ -2112,33 +2132,33 @@ async function toTask() {
   const lines = text.split(/\n+/).map((x) => x.trim()).filter(Boolean);
   const rest = [lines[0].slice(200), ...lines.slice(1)].filter(Boolean).join("\n");
   const col = S.columns.find((c) => c.kind === "normal") || S.columns[0];
-  const sent = from?.closest(".nb-sent[data-to]"); // esta linha já foi para alguém
   let t = null, w = null;
   {
     const hint = from && [...(block || from).querySelectorAll(".nb-at[data-person]")].map((x) => x.dataset.person);
-    w = await askWho({ title: lines[0].slice(0, 200), day, hint, was: sent?.dataset.to });
+    const has = block && [...block.querySelectorAll("[style]"), block].map((x) => tagFor(x.style.backgroundColor, legendColors())).find(Boolean);
+    w = await askWho({ title: lines[0].slice(0, 200), day, hint, kind: PLAN.find(([l]) => l === has)?.[1] || null });
     if (!w || !N.ed || (block && !N.ed.contains(block))) return;
   }
   N.hold = true;
   try {
     if (w.me) {
       t = await api("POST", "/api/tasks", { title: w.title, notes: rest, column_id: col.id, position: "top",
-        agenda: S.agendaFilter === "area" ? "area" : "me", ...(w.day ? { due_date: w.day } : {}) });
+        agenda: S.agendaFilter === "area" ? "area" : "me", ...(w.day ? { due_date: w.day, by_date: true } : {}) });
       if (w.to.length) await api("POST", `/api/tasks/${t.id}/share`, { to: w.to.map((p) => p.id), notes: true });
     } else {
       for (const p of w.to) {
-        await api("POST", "/api/team/suggest", { to: p.id, title: w.title, notes: rest, due_date: w.day || null, agenda: "me" });
-        w.gone = [...(w.gone || []), p.nick];
+        const r = await api("POST", "/api/team/suggest", { to: p.id, title: w.title, notes: rest, due_date: w.day || null, agenda: "me" });
+        w.gone = [...(w.gone || []), p.nick]; w.reqs = [...(w.reqs || []), r.id];
       }
     }
   } catch { // o api() já avisou; o que foi antes do erro fica marcado
     if (!t && !w.gone) return;
   } finally { N.hold = false; }
   const to = w.me ? w.to.map((p) => p.nick) : w.gone || [];
-  if (sent && !t) sent.dataset.to = [...new Set([...sent.dataset.to.split(", "), ...to])].join(", ");
-  else linkTo(t?.id, head ? null : range, block, to.join(", "));
-  changed(); await save();
-  await S.actions.refresh(true);
+  const line = linkTo(t?.id, head ? null : range, block, to.join(", "), w.reqs);
+  if (line && w.kind && day) { const ln = planLine(line); if (ln) paintLine(ln, w.kind); }
+  if (line) await N.lines.settle(line, w.day);
+  else { changed(); await save(); await S.actions.refresh(true); }
   if (to.length) {
     toast(`📨 Enviada para ${names(to)}`, `${to.length > 1 ? "Cada pessoa recebe" : `${to[0]} recebe`} um aviso e responde no próprio Quadro.${t ? " A tarefa também está no seu, e mostra quem já concluiu." : " No seu Quadro não aparece."}`,
       { kind: "ok", ms: 5500, ...(t ? { actions: [["Abrir a tarefa", () => S.actions.openTask(t.id), true]] } : {}) });
@@ -2153,14 +2173,15 @@ const textIn = (r, el) => {
   return x.toString();
 };
 /** Para quem é a tarefa? {title, day, me, to: [{id, nick}]} ou null se desistiu. Sem equipe, é minha e pronto. */
-async function askWho({ title, day, hint, was }) {
+async function askWho({ title, day, hint, now, kind = null }) {
   const mine = { title, day, me: true, to: [] };
-  if (!S.teamOn || !(teamPage() || day)) return mine;
+  let kd = kind;
+  if (!S.teamOn || !(teamPage() || day || now)) return mine;
   let people = [];
   try { people = await api("GET", "/api/team/people"); } catch { return null; }
   if (!people.length) return mine;
   const at = people.filter((p) => hint?.includes(p.id));
-  const picked = new Set(at.length ? at.map((p) => p.id) : teamPage() ? [] : ["me"]); // página da equipe: escolher é de propósito
+  const picked = new Set(now ? [...(now.me ? ["me"] : []), ...now.ids] : at.length ? at.map((p) => p.id) : teamPage() ? [] : ["me"]); // página da equipe: escolher é de propósito
   const name = h("input", { type: "text", class: "nb-who-t", value: at.reduce((x, p) => x.split(`@${p.nick}`).join(""), title).replace(/\s+/g, " ").trim() || title, maxlength: "200", "aria-label": "Tarefa" });
   let due = day;
   const field = dateField({ value: day, label: "Prazo", onChange: (v) => { due = v; } });
@@ -2179,83 +2200,56 @@ async function askWho({ title, day, hint, was }) {
     return b;
   };
   say();
+  const kinds = h("div", { class: "nb-kinds", role: "group", "aria-label": "Tipo" }, PLAN.map(([l, c]) => h("button", { type: "button", class: "nb-kind" + (kd === c ? " on" : ""), "aria-pressed": String(kd === c), style: { "--c": c }, onclick: (e) => {
+    kd = kd === c ? null : c;
+    for (const b of kinds.children) { const on = b === e.currentTarget && !!kd; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); }
+  } }, l)));
   return new Promise((resolve) => {
-    modal("✅ Virar tarefa", h("div", { class: "nb-who" },
-      was ? h("p", { class: "muted nb-share-tip" }, `Esta linha já foi para ${was}.`) : null,
+    modal(now ? "👤 Quem faz" : "✅ Virar tarefa", h("div", { class: "nb-who" },
       name, h("div", { class: "nb-who-d" }, h("small", { class: "muted" }, "Prazo"), field),
+      day && !now ? kinds : null,
       h("small", { class: "muted" }, "Para quem"),
       h("div", { class: "sh-people", role: "group", "aria-label": "Para quem" }, chip("me", "Eu"), people.map((p) => chip(p.id, p.nick))), tip), [
       ["Cancelar", () => resolve(null), "ghost"],
-      ["Criar", () => {
+      [now ? "Salvar" : "Criar", () => {
         field.commit?.();
         if (!name.value.trim()) { name.focus(); return false; }
         if (!picked.size) { toast("Escolha para quem é", null, { ms: 2200 }); return false; }
-        resolve({ title: name.value.trim(), day: due, me: picked.has("me"), to: people.filter((p) => picked.has(p.id)) });
+        resolve({ kind: kd, title: name.value.trim(), day: due, me: picked.has("me"), to: people.filter((p) => picked.has(p.id)) });
       }, "primary"]], () => resolve(null));
   });
 }
 const SUB = /^(UL|OL|TABLE|P|DIV|H[1-4]|BLOCKQUOTE|PRE|LI|FIGURE)$/;
 const ownNodes = (block) => [...(block?.childNodes || [])].filter((n) => !(n.nodeType === 1 && SUB.test(n.tagName)));
 const lineText = (block) => ownNodes(block).map((n) => n.textContent).join("").replace(/\s+/g, " ").trim();
-function linkTo(id, range, block, to = "") {
+function linkTo(id, range, block, to = "", reqs = []) {
   const span = document.createElement("span");
   if (id) span.dataset.task = id;
-  if (id && teamPage()) span.dataset.owner = S.settings.team_id || "";
+  if (reqs.length) span.dataset.req = reqs.join(",");
+  if ((id || reqs.length) && teamPage()) span.dataset.owner = S.settings.team_id || "";
   if (to) { span.className = "nb-sent"; span.dataset.to = to; }
   if (range && !range.cloneContents().querySelector("p, div, li, ul, ol, table, td, h1, h2, h3, h4, blockquote, pre, figure, [data-task]")) {
     span.append(range.extractContents());
     range.insertNode(span);
-    return;
+    return span;
   }
   const nodes = ownNodes(block).filter((n) => n.nodeName !== "BR"); // várias linhas: liga a primeira
-  if (!nodes.length || !N.ed.contains(nodes[0])) return;
+  if (!nodes.length || !N.ed.contains(nodes[0])) return null;
   nodes[0].before(span);
   nodes.forEach((n) => span.append(n));
-}
-function unwrapLink(el) {
-  if (el.tagName === "SPAN" && !el.getAttribute("style")) el.replaceWith(...el.childNodes);
-  else { el.removeAttribute("data-task"); el.removeAttribute("data-to"); el.classList.remove("nb-sent"); }
+  return span;
 }
 function unlink(id) {
-  N.ed?.querySelectorAll(`[data-task="${id}"]`).forEach(unwrapLink);
+  N.ed?.querySelectorAll(`[data-task="${id}"]`).forEach(unmark);
   changed();
-}
-// Enter no fim do trecho (ou copiar e colar) repete a ligação: vale só a primeira
-function oneLinkEach() {
-  const seen = new Set();
-  for (const el of N.ed.querySelectorAll("[data-task]")) {
-    if (seen.has(el.dataset.task) || !el.textContent.trim()) unwrapLink(el);
-    else seen.add(el.dataset.task);
-  }
 }
 function onPencil(el, e) { // o ✎ é desenhado pelo CSS logo depois do texto
   const r = document.createRange();
   r.selectNodeContents(el);
   const rects = [...r.getClientRects()].filter((x) => x.width);
   const last = rects[rects.length - 1];
-  return !!last && e.clientX >= last.right - 1 && e.clientX <= last.right + 34 && e.clientY >= last.top - 3 && e.clientY <= last.bottom + 3;
+  return !!last && e.clientX >= last.right - 1 && e.clientX <= last.right + 34 + (el.dataset.to || "").length * 7 && e.clientY >= last.top - 3 && e.clientY <= last.bottom + 3;
 }
-// página da equipe: o número da tarefa é do Track de quem enviou; no meu, o mesmo número é outra tarefa
-const notMine = (el) => el.dataset.owner && el.dataset.owner !== (S.settings.team_id || "");
-const sameTitle = (a, b) => {
-  const n = (x) => String(x || "").toLowerCase().replace(/\s+/g, " ").trim().slice(0, 14);
-  return n(a).includes(n(b)) || n(b).includes(n(a));
-};
-async function openLinked(el) {
-  const id = Number(el.dataset.task);
-  const other = () => toast("É tarefa de outra pessoa", "Essa linha virou tarefa no Track de quem enviou. No seu ela não existe.", { ms: 4500 });
-  if (notMine(el)) return other();
-  await save();
-  const there = await fetch(`/api/tasks/${id}`).catch(() => null); // fora do api(): aqui não é erro
-  // ligação antiga (sem dono) numa página da equipe: só abre se o título bate
-  if (there?.ok && teamPage() && !el.dataset.owner && !sameTitle((await there.clone().json()).title, el.textContent)) return other();
-  if (there?.ok) S.actions.openTask(id);
-  else if (there?.status === 404) {
-    unlink(id);
-    toast("Essa tarefa não existe mais", "Tirei a ligação; o texto continua na página. Use Virar tarefa para criar outra.", { ms: 4500 });
-  }
-}
-
 // ------------------------------------------------------------ barra de ferramentas
 const TB = {};
 function tb(key, label, title, fn, cls = "") {
@@ -2432,9 +2426,10 @@ function toolbar() {
   tableBar.classList.add("nb-tablebar");
   TB.tableBar = tableBar;
   const planBar = grp(
-    ...PLAN.map(([l, c]) => tb(null, h("span", { class: "nb-plan-chip", style: { "--c": c } }, l), `Destacar a linha como ${l}`, () => planMark(c))),
-    tb(null, "Sem cor", "Tirar o destaque da linha", () => planMark("")),
-    tb(null, h("span", {}, "📤 Enviar para o Calendário"), "Criar as tarefas escritas nos dias, para você ou para quem você escolher", () => sendPlan(), "nb-send"));
+    ...PLAN.map(([l, c]) => tb(`pen${c}`, h("span", { class: "nb-plan-chip", style: { "--c": c } }, l), `${l}: ligado, o que você escrever ou clicar no calendário fica como ${l}`, () => setPen(c))),
+    tb(null, "Sem cor", "Tirar a cor da linha", () => { setPen(null); planMark(""); }),
+    tb(null, h("span", {}, "✅ Designar o mês…"), "Transformar o que está escrito nos dias em tarefas, para você ou para a equipe. Mostra um resumo antes de enviar", () => sendPlan(), "nb-send"),
+    S.teamOn ? tellBox() : null);
   planBar.classList.add("nb-planbar");
   TB.planBar = planBar;
   const bar = h("div", { class: "nb-tools", role: "toolbar", "aria-label": "Formatação" },
@@ -2599,14 +2594,20 @@ document.addEventListener("scroll", () => { if (!N.ed) return; selBtn?.remove();
 function calMenu(e, cell) {
   if (!cell.dataset.date && !cellDate(cell)) return;
   e.preventDefault();
+  const demand = N.lines.hit(e), item = (ic, text, fn, cls) => (close) => h("button", { class: cls, onmousedown: (ev) => ev.preventDefault(), onclick: () => { close(); fn(); } }, ic, text);
+  const mine = demand && [item(icon("open", 14), "Abrir e editar", () => N.lines.open(demand)),
+    S.teamOn ? item(h("span", { class: "nb-mi" }, "👤"), "Mudar quem faz…", () => N.lines.reassign(demand)) : null,
+    item(icon("trash", 14), "Excluir a demanda…", () => N.lines.drop(demand), "danger")].filter(Boolean);
   const s = getSelection();
   if (!cell.contains(s.anchorNode)) caretTo(e.target.closest("li, div, p") || cell);
   N.range = getSelection().getRangeAt(0).cloneRange();
   const anchor = h("span", { style: { position: "fixed", left: `${e.clientX}px`, top: `${e.clientY}px`, width: "1px", height: "1px" } });
   document.body.append(anchor);
-  popover(anchor, (close) => h("div", { class: "nb-pop-menu" },
+  const line = planLine(e.target), colors = line?.textContent.trim() ? (close) => h("div", { class: "nb-kinds", role: "group", "aria-label": "Tipo da linha" },
+    PLAN.map(([l, c]) => h("button", { class: "nb-kind", style: { "--c": c }, onmousedown: (ev) => ev.preventDefault(), onclick: () => { close(); paintLine(line, c); } }, l))) : () => null;
+  popover(anchor, (close) => h("div", { class: "nb-pop-menu" }, colors(close), mine ? mine.map((f) => f(close)) :
     h("button", { onmousedown: (ev) => ev.preventDefault(), onclick: () => { close(); toTask(); } }, icon("check", 14), S.teamOn ? "Virar tarefa ou designar…" : "Virar tarefa"),
-    h("button", { onmousedown: (ev) => ev.preventDefault(), onclick: () => { close(); sendPlan(); } }, h("span", { class: "nb-mi" }, "📤"), "Enviar todos os dias…")));
+    h("button", { onmousedown: (ev) => ev.preventDefault(), onclick: () => { close(); sendPlan(); } }, h("span", { class: "nb-mi" }, "📅"), "Designar o mês…")));
   setTimeout(() => anchor.remove(), 0);
 }
 function cellMenu(e) {
@@ -2637,6 +2638,51 @@ function planLine(el) {
   if (!td) return null;
   const line = el.closest("li, div, p");
   return line && td.contains(line) && line !== td && !line.classList.contains("nb-dn") ? line : null;
+}
+// legenda ligada (N.pen): escrever num dia ou clicar numa linha já dá a cor, sem selecionar nada
+function setPen(hex) {
+  N.pen = hex && N.pen !== hex ? hex : null;
+  for (const [, c] of PLAN) { TB[`pen${c}`]?.classList.toggle("on", N.pen === c); TB[`pen${c}`]?.setAttribute("aria-pressed", String(N.pen === c)); }
+  N.ed?.classList.toggle("nb-pen", !!N.pen);
+  if (!N.pen) return;
+  const l = PLAN.find(([, c]) => c === N.pen)[0], line = N.range && planLine(N.range.startContainer.nodeType === 1 ? N.range.startContainer : N.range.startContainer.parentElement);
+  if (line?.textContent.trim() && !linePainted(line)) paintLine(line, N.pen, true); // já tem cor: só muda se clicar nela
+  toast(`🎨 ${l} ligado`, "Escreva nos dias ou clique nas linhas. Esc desliga.", { ms: 3000 });
+}
+/** Pinta a linha inteira e deixa o cursor onde estava. */
+function paintLine(line, hex, keep = false) {
+  const s = getSelection(), at = s.rangeCount && line.contains(s.anchorNode) ? document.createRange() : null;
+  if (at) { at.selectNodeContents(line); at.setEnd(s.anchorNode, s.anchorOffset); }
+  const pos = at ? at.toString().length : line.textContent.length;
+  const r = document.createRange(); r.selectNodeContents(line);
+  N.pening = true;
+  try {
+    N.ed.focus({ preventScroll: true });
+    s.removeAllRanges(); s.addRange(r); N.range = r.cloneRange();
+    planMark(hex);
+  } finally { N.pening = false; }
+  if (!keep && !at) return;
+  const w = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+  let left = pos, n = null;
+  while (w.nextNode()) { n = w.currentNode; if (left <= n.data.length) break; left -= n.data.length; }
+  if (n) { const c = document.createRange(); c.setStart(n, Math.min(left, n.data.length)); c.collapse(true); s.removeAllRanges(); s.addRange(c); N.range = c.cloneRange(); }
+}
+const linePainted = (line) => [...line.querySelectorAll("[style]"), line].some((x) => rgbOf(x.style.backgroundColor));
+// Enter num dia do calendário: a linha de baixo nasce limpa (vinha com a cor e a marca da de cima)
+function freshLine(e) {
+  if (e.inputType !== "insertParagraph" && e.inputType !== "insertLineBreak") return;
+  const line = planLine(caretEl());
+  if (!line?.closest(".nb-cal td[data-date]") || line.textContent.trim() || !line.firstElementChild || (line.children.length === 1 && line.firstElementChild.tagName === "BR" && !line.getAttribute("style"))) return;
+  line.replaceChildren(document.createElement("br"));
+  line.removeAttribute("style"); unmark(line);
+  const s = getSelection(), r = document.createRange();
+  r.setStart(line, 0); r.collapse(true); s.removeAllRanges(); s.addRange(r); N.range = r.cloneRange();
+}
+function penInput(e) {
+  freshLine(e);
+  if (!N.pen || N.pening || N.composing) return;
+  const s = getSelection(), line = s.isCollapsed && planLine(caretEl());
+  if (line?.closest(".nb-cal td[data-date]") && line.textContent.trim() && !linePainted(line)) paintLine(line, N.pen, true);
 }
 function planMark(hex) {
   restore();
@@ -2725,17 +2771,19 @@ function planItems() {
   }
   return items;
 }
-function markSent(it, id, owner = "", to = "") {
+function markSent(it, id, owner = "", to = "", req = "") {
   const mark = (el) => {
     el.classList.add("nb-sent");
     if (to) el.dataset.to = to;
     if (id) el.dataset.task = id;
-    if (id && owner) el.dataset.owner = owner;
+    if (req) el.dataset.req = req;
+    if (owner) el.dataset.owner = owner;
+    if (N.ed.contains(el) && it.date) el.dataset.due = it.date;
   };
   if (it.el) { mark(it.el); return; }
   const span = document.createElement("span");
-  mark(span);
   it.nodes[0].before(span);
+  mark(span);
   it.nodes.forEach((n) => span.append(n));
 }
 const tagName = (label) => label.toLowerCase().replace(/\s+/g, "-");
@@ -2743,8 +2791,8 @@ async function sendPlan(range = null) {
   await save();
   const items = planItems().filter((x) => !range || range.intersectsNode(x.el || x.nodes[0]));
   const todo = items.filter((x) => !x.sent);
-  if (!items.length) { toast("Nada para enviar", "Escreva as tarefas dentro dos dias do calendário (uma por linha).", { ms: 4000 }); return; }
-  if (!todo.length) { toast("Tudo já foi enviado", "As linhas com ✓ já estão no Calendário.", { ms: 3500 }); return; }
+  if (!items.length) { toast("Nada para designar", "Escreva as tarefas dentro dos dias do calendário (uma por linha).", { ms: 4000 }); return; }
+  if (!todo.length) { toast("Tudo já foi enviado", "As linhas com ✓ já viraram tarefa.", { ms: 3500 }); return; }
   let field = "due_date", agenda = "me", useTags = true, alsoMine = false;
   // equipe: cada linha pode ir para uma pessoa (vira sugestão no 🔔 dela); @Fulano na linha já escolhe
   let people = [], me = "";
@@ -2778,8 +2826,12 @@ async function sendPlan(range = null) {
   const skipped = items.length - todo.length;
   const pastN = todo.filter((x) => x.date < today).length;
   const body = h("div", { class: "pl" },
+    h("div", { class: "pl-how" }, h("b", {}, "O que acontece"),
+      h("ul", {}, h("li", {}, "Cada linha marcada vira uma tarefa, com o dia do calendário."),
+        people.length ? h("li", {}, "A tarefa entra no Quadro e na aba Calendário de quem você escolher. A pessoa recebe um aviso e aceita.") : h("li", {}, "A tarefa entra no seu Quadro e na sua aba Calendário."),
+        h("li", {}, "Fica no Radar até o prazo chegar perto."), h("li", {}, "Antes de enviar, você vê um resumo."))),
     h("p", { class: "muted pl-help" }, `${todo.length} linha${todo.length > 1 ? "s" : ""} para virar tarefa${skipped ? ` (${skipped} já enviada${skipped > 1 ? "s" : ""} antes, com ✓, fica${skipped > 1 ? "m" : ""} de fora)` : ""}. Desmarque o que não quiser.`
-      + (pastN ? ` Dias que já passaram vêm desmarcados.` : "") + (people.length ? " Escolha quem faz: a outra pessoa recebe um aviso e aceita no Quadro dela. No seu só entra o que for para você." : "")),
+      + (pastN ? ` Dias que já passaram vêm desmarcados.` : "")),
     h("div", { class: "pl-opts" },
       people.length ? h("div", {}, h("small", { class: "muted" }, "Todas as linhas para"), h("select", { class: "pl-to pl-all", "aria-label": "Todas as linhas para",
         onchange: (e) => { for (const x of todo) { x.to = e.target.value; x.sel.value = x.to; } } }, options(pick0 ? "" : "me"))) : null,
@@ -2789,26 +2841,41 @@ async function sendPlan(range = null) {
       people.length ? h("label", { class: "pl-chk", title: "Desligado: o que vai para outra pessoa não aparece no seu Quadro" },
         h("input", { type: "checkbox", onchange: (e) => { alsoMine = e.target.checked; } }), "O que for para outra pessoa também no meu Quadro") : null),
     h("div", { class: "pl-list" }, rows));
-  modal("📤 Enviar para o Calendário", body, [["Cancelar", null, "ghost"], ["Criar as tarefas", async () => {
+  const nickOf = (id) => (id === "me" ? "Você" : people.find((p) => p.id === id)?.nick || "?");
+  const list = () => modal("✅ Designar o mês", body, [["Cancelar", null, "ghost"], ["Continuar", () => {
     const pick = todo.filter((x) => x.cb.checked);
     if (!pick.length) { toast("Nada marcado", null, { ms: 1800 }); return false; }
     const none = pick.filter((x) => !x.to).length;
     if (none) { toast("Escolha para quem", `Falta em ${none} ${none > 1 ? "linhas marcadas" : "linha marcada"}. Dá para escolher para todas de uma vez, em cima.`, { ms: 4000 }); return false; }
+    setTimeout(() => confirmPlan(pick), 0);
+  }, "primary"]]);
+  // resumo por pessoa: nada sai antes daqui
+  const confirmPlan = (pick) => {
+    const by = new Map();
+    for (const it of pick) by.set(it.to, [...(by.get(it.to) || []), it]);
+    const n = pick.length;
+    modal(`Confirmar ${n} tarefa${n > 1 ? "s" : ""}?`, h("div", { class: "pl pl-sum" }, [...by].map(([id, l]) => h("div", { class: "pl-who" },
+      h("b", {}, `👤 ${nickOf(id)}`, h("small", { class: "muted" }, ` ${l.length} tarefa${l.length > 1 ? "s" : ""}${id === "me" ? " · direto no seu Quadro" : " · recebe um aviso para aceitar"}`)),
+      h("ul", {}, l.map((it) => h("li", {}, h("span", { class: "pl-d" }, `${it.date.slice(8)}/${it.date.slice(5, 7)}`), it.text))))),
+      alsoMine && [...by.keys()].some((x) => x !== "me") ? h("p", { class: "muted pl-help" }, "O que vai para outra pessoa também entra como cópia no seu Quadro.") : null), [
+      ["Voltar", () => { setTimeout(list, 0); }, "ghost"], [n > 1 ? "Confirmar e criar as tarefas" : "Confirmar e criar a tarefa", () => go(pick), "primary"]]);
+  };
+  const go = async (pick) => {
     try {
       const before = new Set((await api("GET", "/api/tags")).map((t) => t.name));
       for (const it of pick) {
         if (it.to !== "me") { // de outra pessoa: vai como sugestão (ela aceita ou recusa); a data vira o prazo
           const nick = people.find((p) => p.id === it.to)?.nick || "";
           const title = it.text.split(`@${nick}`).join("").replace(/\s+/g, " ").trim() || it.text;
-          await api("POST", "/api/team/suggest", { to: it.to, title: title.slice(0, 200), due_date: it.date, agenda });
+          const sent = await api("POST", "/api/team/suggest", { to: it.to, title: title.slice(0, 200), due_date: it.date, agenda });
           if (alsoMine) { // cópia minha, para acompanhar
-            const t = await api("POST", "/api/tasks", { title: `${title.slice(0, 180)} (${nick})`, [field]: it.date, agenda, tags: useTags && it.tag ? [tagName(it.tag)] : [] });
-            markSent(it, t.id, teamPage() ? me : "", nick);
-          } else markSent(it, null, "", nick);
+            await api("POST", "/api/tasks", { title: `${title.slice(0, 180)} (${nick})`, [field]: it.date, by_date: field === "due_date", agenda, tags: useTags && it.tag ? [tagName(it.tag)] : [] });
+          }
+          markSent(it, null, teamPage() ? me : "", nick, sent.id);
           continue;
         }
-        const t = await api("POST", "/api/tasks", { title: it.text.slice(0, 200), [field]: it.date, agenda, tags: useTags && it.tag ? [tagName(it.tag)] : [] });
-        markSent(it, t.id, teamPage() ? me : "");
+        const t = await api("POST", "/api/tasks", { title: it.text.slice(0, 200), [field]: it.date, by_date: field === "due_date", agenda, tags: useTags && it.tag ? [tagName(it.tag)] : [] });
+        markSent(it, t.id, teamPage() ? me : "", people.length ? S.settings.team_nick : "");
       }
       if (useTags) { // etiqueta nova ganha a cor da legenda
         for (const t of await api("GET", "/api/tags")) {
@@ -2826,10 +2893,11 @@ async function sendPlan(range = null) {
     await S.actions.refresh(true);
     const first = pick.map((x) => x.date).sort()[0];
     const sent = pick.filter((x) => x.to !== "me").length, mine = pick.length - sent;
-    toast(mine ? `${mine} tarefa${mine > 1 ? "s" : ""} no Calendário` : `${sent} sugest${sent > 1 ? "ões enviadas" : "ão enviada"}`,
-      `As linhas enviadas ganharam ✓ (não vão de novo).${sent && mine ? ` ${sent} foi para a equipe como sugestão.` : ""}${mine ? " Clique no ✎ para editar a tarefa." : ""}`, { kind: "ok", ms: 6000,
-      actions: [["Ver no Calendário", () => { calendarGoTo(first); S.actions.go("calendar"); }, true]] });
-  }, "primary"]]);
+    toast(sent && mine ? `✅ ${pick.length} tarefas criadas` : mine ? `✅ ${mine} tarefa${mine > 1 ? "s" : ""} no seu Quadro` : `📨 ${sent} demanda${sent > 1 ? "s enviadas" : " enviada"}`,
+      `As linhas enviadas ganharam ✓ (não vão de novo).${sent && mine ? ` ${mine} no seu Quadro e ${sent} para a equipe aceitar.` : ""} Clique na linha para abrir, ou arraste para mudar o dia.`, { kind: "ok", ms: 6000,
+      actions: [["Ver no meu Calendário", () => { calendarGoTo(first); S.actions.go("calendar"); }, true]] });
+  };
+  list();
 }
 
 // ------------------------------------------------------------ janelinhas (cores, tabela, mês, ícones)
@@ -3124,8 +3192,7 @@ async function saveTemplate(p) {
   const name = await askName("📋 Salvar como modelo", p.title || "", "Nome do modelo (aparece em Nova página)", "Salvar");
   if (name === null) return;
   const doc = new DOMParser().parseFromString(`<body>${clean(await pageHTML(p.id))}</body>`, "text/html");
-  doc.querySelectorAll("[data-task]").forEach((x) => x.removeAttribute("data-task"));
-  doc.querySelectorAll(".nb-sent").forEach((x) => { x.classList.remove("nb-sent"); x.removeAttribute("data-to"); });
+  doc.querySelectorAll(LINE).forEach(unmark);
   doc.querySelectorAll(".nb-at").forEach((x) => x.replaceWith(x.textContent));
   try { await api("POST", "/api/nb-templates", { name: name || p.title || "Meu modelo", icon: p.icon, content: doc.body.innerHTML }); } catch { return; }
   await loadTpls();

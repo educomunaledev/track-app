@@ -1,5 +1,6 @@
 // Ranking da equipe (team.py): cada Track grava o seu arquivo na pasta da área e lê o dos outros.
 // A tela pergunta a cada 5 s enquanto está aberta; nada aqui grava na pasta direto.
+import { reviewClean, askClean } from "./cleanup.js";
 import { S, api, h, icon, toast, fmtFull, fmtDate, dueBadge, todayISO, parseISO, iso, addDays, seg, confirmBox, modal, STATUS, statusDot, sinceTxt, dogPack, petList } from "./core.js";
 import { BARE, isLite, mascot } from "./mascot.js";
 import { petVisit } from "./petvisit.js";
@@ -866,6 +867,11 @@ export async function teamPane(redraw) {
           : "Só um admin da equipe pode zerar."),
         st.reset?.at ? h("small", {}, `Último recomeço: ${fmtFull(st.reset.at.slice(0, 10))}${st.reset.by ? `, por ${st.reset.by}` : ""}`) : null),
         h("button", { class: "btn small danger", disabled: !st.can_reset, onclick: () => resetDialog(redraw) }, "Zerar…"))),
+    h("div", { class: "set-group" },
+      h("div", { class: "set-row" }, h("div", { class: "set-txt" }, h("b", {}, "🧹 Limpar demandas repetidas"),
+        h("small", {}, "Acha no Quadro as demandas que sobraram de um calendário antigo da equipe. Você confere a lista e escolhe o que sai.")),
+        h("div", { class: "rk-inline" }, h("button", { class: "btn small", onclick: () => reviewClean() }, "Ver no meu Quadro"),
+          st.admin?.me ? h("button", { class: "btn small", onclick: () => askClean() }, "Pedir para a equipe") : null))),
     h("div", { class: "set-actions" },
       h("button", { class: "btn danger", onclick: async () => {
         const ok = await confirmBox("Sair da equipe?",

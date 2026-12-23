@@ -91,6 +91,8 @@ def sticky_sig(s: dict) -> str:
         bool(s["done"]),
         s["position"],
         bool(s["removed_at"]),
+        # só entra quando existe: a assinatura dos lembretes de antes continua igual
+        *([s["person"]] if s.get("person") else []),
     )
 
 
@@ -823,7 +825,8 @@ class NbShare:
             self._mine[sid] = [*self._mine.get(sid, []), sig][-20:]
             _write_atomic(f, {
                 "id": sid, "text": s["text"], "color": s["color"], "date": s["date"], "done": bool(s["done"]),
-                "position": s["position"], "removed": bool(s["removed_at"]), "rev": rev, "at": now_iso(), **me,
+                "position": s["position"], "person": s["person"], "person_nick": s["person_nick"],
+                "removed": bool(s["removed_at"]), "rev": rev, "at": now_iso(), **me,
             })  # fmt: skip
             self._seen.pop(str(f), None)
             with self.db.tx() as c:
@@ -869,6 +872,7 @@ class NbShare:
             "text": str(data.get("text") or "")[:4000], "color": color,
             "date": str(data["date"])[:10] if data.get("date") else None,
             "done": 1 if data.get("done") else 0, "position": float(data.get("position") or 0),
+            "person": str(data.get("person") or "")[:40], "person_nick": str(data.get("person_nick") or "")[:40],
             "removed_at": now_iso() if data.get("removed") else None,
         }  # fmt: skip
 
@@ -1194,6 +1198,9 @@ class NbShare:
         }  # fmt: skip
         if not local and data.get("removed"):
             return
+        old_app = "person" not in data and local and local["person"]
+        if old_app:  # quem gravou tem versão antiga e não conhece a pessoa: fica a marcada aqui
+            vals |= {"person": local["person"], "person_nick": local["person_nick"]}
         if (
             local
             and vals["text"] != local["text"]
@@ -1215,7 +1222,22 @@ class NbShare:
                                 tuple(vals.values())).lastrowid  # fmt: skip
         s = self.db.one("SELECT * FROM stickies WHERE id = ?", (lid,))
         with self.db.tx() as c:
-            c.execute("UPDATE stickies SET shared_sum = ? WHERE id = ?", (sticky_sig(s), lid))
+            c.execute(
+                "UPDATE stickies SET shared_sum = ? WHERE id = ?",
+                (sig if old_app else sticky_sig(s), lid),
+            )
+        me = self.db.settings().get("team_id")
+        if (
+            vals["person"] == me
+            and (local or {}).get("person") != me
+            and not vals["removed_at"]
+            and not vals["done"]
+        ):
+            self.sync._say(
+                f"📌 {vals['shared_by'] or 'Alguém'} marcou você num lembrete",
+                vals["text"][:200],
+                goto="stickies",
+            )
 
     def _own_folder(self, book: dict) -> int | None:
         """Caderno da equipe guardado numa pasta só minha: continua nela (a pasta não vai para a equipe)."""

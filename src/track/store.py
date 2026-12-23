@@ -40,6 +40,7 @@ TASK_FIELDS = {
     "done_note",
 }
 AGENDAS = {"me", "area"}
+NEAR_WORKDAYS = 2  # designada: sai do Radar para Pendente N dias úteis antes do prazo
 REC_NEAR = 2  # recorrente: passa do Radar para Pendente N dias antes (dá para mudar em cada uma)
 REC_AHEAD = 45  # a próxima só aparece no Radar até N dias antes (anual não fica o ano todo lá)
 STATUSES = ("todo", "doing", "waiting", "finishing")  # waiting = waiting_since preenchido
@@ -476,6 +477,11 @@ class Store:
             data["tags"] = list(dict.fromkeys((data.get("tags") or []) + parsed["tags"]))
         fields = self._clean({"title": data.get("title", ""), **data})
         cid = data.get("column_id") or self.default_column()["id"]
+        if data.get("by_date"):  # designada: longe do prazo fica no Radar e anda sozinha
+            radar = self.column_of_kind("radar")
+            far = radar and self._far(fields.get("due_date"))
+            cid = radar["id"] if far else self.default_column()["id"]
+            fields["rec_auto"] = 2 if far else 3
         col = self.column(int(cid))
         stamp = now_iso()
         top = data.get("position") == "top"
@@ -552,10 +558,62 @@ class Store:
         if "tags" in data:
             with self.db.tx() as c:
                 self._set_tags(c, tid, data["tags"] or [])
+        if data.get("by_date") or fields.get("due_date", old["due_date"]) != old["due_date"]:
+            self._by_date(tid, bool(data.get("by_date")))
         result = self.task(tid)
         if "column_id" in data and int(data["column_id"]) != old["column_id"]:
             return self.move_task(tid, int(data["column_id"]))
         return result
+
+    def _far(self, due: str | None, today: date | None = None) -> bool:
+        """Ainda longe do prazo (ou sem prazo): lugar de tarefa designada é o Radar."""
+        if not due:
+            return True
+        d, n = date.fromisoformat(due), NEAR_WORKDAYS
+        while n:
+            d -= timedelta(days=1)
+            n -= hol.is_workday(d)
+        return d > (today or date.today())
+
+    def _by_date(self, tid: int, adopt: bool = False, today: date | None = None) -> None:
+        """Tarefa designada anda sozinha: Radar enquanto o prazo está longe, Pendente quando chega perto
+        (em Hoje ela aparece no dia). rec_auto = 2: no Radar; 3: em Pendente. Quem mexe na coluna à mão
+        manda: `move_task` zera. `adopt` = começar a andar (criada antes de existir isto)."""
+        t = self.db.one(
+            "SELECT id, due_date, column_id, rec_auto, recurrence_id, completed_at, archived "
+            "FROM tasks WHERE id = ?",
+            (tid,),
+        )
+        radar, normal = self.column_of_kind("radar"), self.default_column()
+        if not t or not radar or t["recurrence_id"] or t["completed_at"] or t["archived"]:
+            return
+        if t["rec_auto"] not in (2, 3) and not (adopt and t["column_id"] == normal["id"]):
+            return
+        far = self._far(t["due_date"], today)
+        here, want = (radar, 2) if far else (normal, 3)
+        if t["column_id"] not in (radar["id"], normal["id"]):
+            return
+        if t["column_id"] != here["id"]:
+            self.move_task(tid, here["id"], 0)
+        with self.db.tx() as c:
+            c.execute("UPDATE tasks SET rec_auto = ? WHERE id = ?", (want, tid))
+
+    def _by_date_all(self, today: date) -> None:
+        if not self.db.settings().get("asked_radar"):
+            # uma vez: demandas aceitas antes desta versão que ninguém mexeu passam a andar sozinhas
+            self.db.set_settings({"asked_radar": True})
+            for r in self.db.all(
+                "SELECT t.id FROM tasks t JOIN team_requests r ON r.task_id = t.id AND r.dir = 'in' "
+                "WHERE r.status = 'accepted' AND t.rec_auto = 0 AND t.due_date IS NOT NULL "
+                "AND t.updated_at = t.created_at"
+            ):
+                self._by_date(r["id"], True, today)
+        for r in self.db.all(
+            "SELECT id, due_date FROM tasks WHERE rec_auto = 2 AND recurrence_id IS NULL "
+            "AND completed_at IS NULL AND archived = 0 AND due_date IS NOT NULL"
+        ):
+            if not self._far(r["due_date"], today):
+                self._by_date(r["id"], today=today)
 
     def move_task(self, tid: int, column_id: int, index: int | None = None) -> dict:
         """Move para a coluna (na posição `index`; sem índice, vai para o fim).
@@ -1197,7 +1255,8 @@ class Store:
             return
         for t in self.db.all(
             "SELECT t.id, t.due_date, r.lead_days, r.column_id AS dest FROM tasks t "
-            "LEFT JOIN recurrences r ON r.id = t.recurrence_id WHERE t.rec_auto > 0 "
+            "LEFT JOIN recurrences r ON r.id = t.recurrence_id WHERE (t.rec_auto = 1 OR t.recurrence_id IS NOT NULL) "
+            "AND t.rec_auto > 0 "
             "AND t.completed_at IS NULL AND t.archived = 0 AND t.due_date IS NOT NULL AND t.column_id = ?",
             (radar["id"],),
         ):
@@ -1275,6 +1334,7 @@ class Store:
         self._rec_relink()
         self._rec_this_week(today)
         self._rec_promote(today)
+        self._by_date_all(today)
         for r in self.db.all("SELECT * FROM recurrences WHERE active = 1"):
             rule = json.loads(r["rule"])
             start = date.fromisoformat(r["start_date"])
@@ -3412,6 +3472,11 @@ class Store:
             values["date"] = d
         if "done" in data:
             values["done"] = 1 if data["done"] else 0
+        if "person" in data:  # de quem é (só faz sentido em lembrete da equipe)
+            values["person"] = str(data["person"] or "")[:40]
+            values["person_nick"] = (
+                str(data.get("person_nick") or "")[:40] if data["person"] else ""
+            )
         if "position" in data:
             values["position"] = float(data["position"])
         if "book_id" in data:  # caderno do projeto (vazio = geral)

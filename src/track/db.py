@@ -394,6 +394,11 @@ MIGRATIONS: list[str] = [
     ALTER TABLE notebook ADD COLUMN share_to TEXT NOT NULL DEFAULT '';
     ALTER TABLE notebook ADD COLUMN share_owner TEXT NOT NULL DEFAULT '';
     """,
+    # 26: lembrete da equipe marcado para uma pessoa
+    """
+    ALTER TABLE stickies ADD COLUMN person TEXT NOT NULL DEFAULT '';       -- team_id
+    ALTER TABLE stickies ADD COLUMN person_nick TEXT NOT NULL DEFAULT '';
+    """,
 ]
 
 # (nome, cor, ícone, tipo): Pendente usa o tipo "normal"
@@ -432,7 +437,10 @@ DEFAULT_SETTINGS = {
     "notify_fun": True,
     "notify_update": True,
     "notify_game": True,  # conquistas, missões e baú (só a tela usa)
+    "asked_radar": False,  # demandas aceitas antes da 0.8.22 já passaram a andar pela data
     "rec_linked": False,  # cartões soltos pelo "Repetir" antigo já foram ligados à recorrência
+    "team_clean_id": "",  # pedido de limpeza das repetidas que este Track já atendeu
+    "tell_edits": True,  # mudar uma demanda designada avisa quem faz
     "team_auto": False,  # demanda de colega entra no quadro sem perguntar
     "tickets_enabled": False,  # chamados da lista no Quadro (tickets.py)
     "tickets_path": "",

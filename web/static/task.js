@@ -5,6 +5,7 @@ import { S, api, h, $, SNOOZE, snoozeText, tagChip, celebrate, confirmBox, toast
 import { timeBox } from "./timer.js";
 import { saveAsTemplate } from "./templates.js";
 import { shareBox } from "./share.js";
+import { tellBox } from "./suggest.js";
 import { filesBox } from "./files.js";
 import { commentHint, suggestedBy } from "./comment.js";
 
@@ -68,7 +69,9 @@ export async function closeTask() {
   if (onKey) document.removeEventListener("keydown", onKey);
   onKey = null;
   await S.actions.refresh();
+  document.dispatchEvent(new Event("track:task-closed"));
 }
+let fromLine = null;
 
 export function isTaskOpen() { return !!current; }
 
@@ -78,6 +81,7 @@ export async function openTask(id, opts = {}) {
   const t = await api("GET", `/api/tasks/${id}`);
   if (current !== id) { fresh = null; rem = null; }
   current = id;
+  if (opts.line) fromLine = { id, ...opts.line }; // aberta de uma linha das Anotações
   if (opts.fresh) fresh = { id, discard: opts.onDiscard };
   draw(t);
 }
@@ -346,7 +350,7 @@ function draw(t, keepScroll = false) {
       h("span", { class: "muted" }, done ? "" : " · o Track calcula pela prioridade, prazo e checklist")));
 
   // ---------- rodapé
-  const isNew = fresh?.id === t.id;
+  const isNew = fresh?.id === t.id, line = fromLine?.id === t.id && !done ? fromLine : null;
   const foot = h("footer", { class: "sheet-foot" },
     isNew ? h("button", { class: "btn small ghost danger", title: "Apagar esta tarefa e voltar para a página", onclick: async () => {
       const back = fresh?.discard;
@@ -354,6 +358,7 @@ function draw(t, keepScroll = false) {
       await api("DELETE", `/api/tasks/${t.id}`);
       await closeTask(); back?.();
     } }, icon("trash", 14), "Descartar") : null,
+    line && S.teamOn ? h("button", { class: "btn small ghost", title: "Passar para outra pessoa ou incluir mais gente", onclick: async () => { await closeTask(); line.who(); } }, "👤 Mudar quem faz") : null,
     h("button", { class: "btn small ghost", onclick: async () => { await flush(); S.actions.makeRecurring(t); } }, icon("repeat", 14), "Repetir"),
     h("button", { class: "btn small ghost", onclick: async () => {
       await flush(); const c = await api("POST", `/api/tasks/${t.id}/duplicate`); await S.actions.refresh(true); openTask(c.id);
@@ -365,12 +370,14 @@ function draw(t, keepScroll = false) {
     } }, icon("archive", 14), t.archived ? "Desarquivar" : "Arquivar"),
     isNew ? null : h("button", { class: "btn small ghost danger", onclick: async () => {
       await flush();
+      if (line) { await closeTask(); line.drop(); return; }
       if (!(await confirmBox("Excluir tarefa", `Excluir "${t.title}" para sempre?`, "Excluir", true))) { reload(); return; }
-      pending = {}; await api("DELETE", `/api/tasks/${t.id}`); current = null; m.hidden = true; m.replaceChildren(); m.classList.remove("sheet-wrap"); await S.actions.refresh();
+      pending = {}; await api("DELETE", `/api/tasks/${t.id}`); current = null; m.hidden = true; m.replaceChildren(); m.classList.remove("sheet-wrap"); await S.actions.refresh(); document.dispatchEvent(new Event("track:task-closed"));
     } }, icon("trash", 14), "Excluir"),
     h("span", { class: "meta-info muted" },
       `Criada em ${fmtStamp(t.created_at)}${t.completed_at ? ` · concluída em ${fmtStamp(t.completed_at)}` : ""}${t.recurrence_id ? " · recorrente" : ""}`),
     h("span", { id: "sheet-status", class: "muted", "aria-live": "polite" }, ""),
+    !done && S.shares?.[t.share_id]?.some((p) => p.mine) ? tellBox() : null, // dividida por mim: mudar avisa os outros?
     h("button", { class: "btn primary", onclick: closeTask }, "Pronto"));
 
   const box = h("div", { class: "sheet", role: "dialog", "aria-modal": "true", "aria-label": `Tarefa: ${t.title}` },

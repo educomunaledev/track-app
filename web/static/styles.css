@@ -2895,7 +2895,15 @@ html.quiet .off-box { animation-play-state: running !important; }
 
 /* -------- 0.8.21: compartilhar com algumas pessoas e designar pelo calendário das Anotações */
 .nb-ed .nb-sent[data-to]::after { content: " ✓ " attr(data-to); color: var(--good, #30a46c); font-weight: 700; font-size: 11px; }
-.nb-ed .nb-sent[data-to][data-task]::after { content: " ✎ ✓ " attr(data-to); }
+.nb-ed .nb-sent[data-to][data-task]::after { content: " ✓ " attr(data-to); font-size: 11px; padding: 0; }
+.nb-ed .nb-cal .nb-sent[data-to]::after { display: inline; white-space: normal; }
+.nb-ed .nb-cal :is(.nb-sent, [data-task]) { cursor: grab; text-decoration: none; }
+.nb-ghost { position: fixed; left: 0; top: 0; z-index: 90; max-width: 240px; padding: 5px 10px; border-radius: 8px; background: var(--accent); color: #fff; font: 600 13px var(--font); pointer-events: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 6px 18px rgba(0, 0, 0, .3); }
+.nb-dropbox { position: fixed; z-index: 80; border: 2px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; }
+.nb-dragging, .nb-dragging * { cursor: grabbing !important; user-select: none; }
+.sg-who { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.sg-one { display: flex; align-items: center; gap: 8px; width: 100%; }
+.sg-one .icon-btn { margin-left: auto; }
 .nb-selbtn { position: fixed; z-index: 40; border: 0; border-radius: 9px; padding: 7px 12px; background: var(--accent); color: #fff; font: 600 13px var(--font); cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, .3); }
 .nb-who, .nb-share { display: flex; flex-direction: column; gap: 10px; min-width: min(420px, 74vw); }
 .nb-who-t { width: 100%; font-size: 15px; font-weight: 600; }
@@ -2922,3 +2930,23 @@ body.nb-printing .nb-live { display: none; }
 .nb-head { flex-wrap: wrap; row-gap: 2px; }
 .nb-tt { flex: 1 1 340px; }
 .nb-head > .nb-status { margin-left: auto; }
+
+/* 0.8.22: legenda ligada, avisar quem faz, resumo antes de enviar, limpeza e pessoa no lembrete */
+.nb-ed.nb-pen .nb-cal td[data-date] { cursor: cell; }
+.nb-ed.nb-pen .nb-cal td[data-date] :is(div, p, li):not(.nb-dn):hover { outline: 1px dashed var(--accent); outline-offset: 1px; border-radius: 4px; }
+.nb-tb.on .nb-plan-chip { background: var(--c); color: #fff; }
+.nb-kinds { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 2px 6px; }
+.nb-kinds .nb-kind, .nb-pop-menu .nb-kinds .nb-kind { width: auto; border: 0; font: inherit; font-size: 12.5px; padding: 3px 10px; border-radius: 7px; cursor: pointer; color: var(--text); background: color-mix(in srgb, var(--c) 28%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 55%, transparent); }
+.nb-kind:hover, .nb-kinds .nb-kind.on { background: var(--c) !important; color: #fff; }
+.nb-kind:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tell { display: inline-flex; gap: 6px; align-items: center; font-size: 12.5px; color: var(--muted); cursor: pointer; white-space: nowrap; padding: 0 6px; }
+.pl-how { background: var(--panel2); border-radius: 10px; padding: 9px 12px; font-size: 13px; line-height: 1.45; }
+.pl-how ul { margin: 3px 0 0; padding-left: 18px; }
+.pl-sum { max-height: 52vh; overflow: auto; }
+.pl-who ul { list-style: none; margin: 4px 0 0; padding: 0 0 0 24px; display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+.pl-who li { display: flex; gap: 8px; }
+.pl-who small { font-weight: 400; margin-left: 5px; }
+.cl .pl-list { max-height: 30vh; }
+.cl-h { font-size: 13px; margin-bottom: -4px; }
+.cl-why { display: block; color: var(--muted); font-size: 12px; }
+.st-who.me { background: var(--accent); color: #fff; }

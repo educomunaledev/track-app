@@ -11,7 +11,8 @@ import { renderProgress, openSettings, settingsOpen } from "./pages.js";
 import { setupFrame, frameTheme } from "./frame.js";
 import { openPetHouse } from "./pethouse.js";
 import { openRecap, recapTime } from "./recap.js";
-import { renderNotebook, createAta, resetNotebook, toggleNbSide, toggleNbFocus, openNotebookBook } from "./notebook.js";
+import { renderNotebook, createAta, resetNotebook, toggleNbSide, toggleNbFocus, openNotebookBook, openStickiesView } from "./notebook.js";
+import { reviewClean } from "./cleanup.js";
 import { setupSide, toggleSide } from "./sidebar.js";
 import { renderTimerChip } from "./timer.js";
 import { openSearch } from "./search.js";
@@ -198,7 +199,7 @@ async function newTask() {
 }
 
 S.actions = {
-  refresh, render, go, openPeek, openTask, quickAdd: (defaults) => quickAddDialog(defaults), newTask, openSettings,
+  refresh, render, go, openPeek, openTask, openDemands, quickAdd: (defaults) => quickAddDialog(defaults), newTask, openSettings,
   makeRecurring: async (t) => {
     await closeTask();
     // já se repete: edita a repetição, em vez de criar outra por cima
@@ -389,6 +390,8 @@ function showNotice(n) {
     actions.push(["Ver o dia", goToday]);
   } else if (n.kind === "team" && n.book) { // pasta ou caderno que a equipe compartilhou
     actions.push(["Abrir", () => { act(n, "close"); openNotebookBook(n.book); }, true]);
+  } else if (n.kind === "team" && n.goto) {
+    actions.push(n.goto === "clean" ? ["Ver a lista", () => { act(n, "close"); reviewClean(); }, true] : ["Ver o lembrete", () => { act(n, "close"); openStickiesView(); }, true]);
   } else if (n.kind === "team") {
     actions.push(["Ver demandas", () => { act(n, "close"); openDemands(); }, true]);
     pollBell();

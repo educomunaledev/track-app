@@ -33,7 +33,10 @@ def test_sugestao_com_prazo_vai_para_o_quadro_e_calendario(tmp_path):
     for r in ta.requests()["inbox"]:
         t = ana.task(ta.answer(r["id"], "accepted")["task_id"])
         kinds[t["title"]] = ana.column(t["column_id"])["kind"]
-    assert kinds == {"Com prazo": "normal", "Sem prazo": "radar"}
+    assert kinds == {
+        "Com prazo": "radar",
+        "Sem prazo": "radar",
+    }  # prazo longe espera no Radar (0.8.22)
     assert not ta.dated_requests("2030-05-01", "2030-05-31")
     assert [t["title"] for t in ana.calendar("2030-05-01", "2030-05-31")["tasks"]] == ["Com prazo"]
     te.check_mail()

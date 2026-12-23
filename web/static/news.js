@@ -4,6 +4,14 @@
 import { S, api, h, modal } from "./core.js";
 
 export const NEWS = [
+  ["0.8.22", [
+    ["📅", "Calendário das Anotações vivo", "Clique na linha designada para abrir e editar, arraste para mudar o dia e use o botão direito para trocar a pessoa ou excluir. Do lado de cada uma aparece quem faz."],
+    ["🔔", "Avisar ou não", "\"Avisar quem faz\" escolhe se a pessoa recebe um aviso do que você mudou. Só quem designou e os administradores da equipe mudam."],
+    ["📡", "Radar, Pendente e Hoje", "O que é designado espera no Radar, vai para Pendente 2 dias úteis antes do prazo e aparece em Hoje no dia."],
+    ["🎨", "Legenda mais fácil", "Clique em Entrega, Reunião ou outra cor e escreva nos dias, ou clique nas linhas. Enter começa uma linha sem cor."],
+    ["✅", "Designar o mês", "O antigo \"Enviar para o Calendário\" agora explica o que acontece e mostra um resumo por pessoa antes de criar."],
+    ["👤", "Mais organização", "Lembrete da equipe pode ser marcado para uma pessoa. Em Configurações › Equipe, \"Limpar demandas repetidas\" mostra o que sobrou de um calendário antigo."],
+  ]],
   ["0.8.21", [
     ["🤝", "Escrever juntos, ao vivo", "Com a mesma página aberta, o que cada um escreve aparece para o outro em 1 a 2 segundos, com o cursor e o nome da pessoa. Até na mesma linha, os textos se juntam."],
     ["💾", "Botão Salvar", "Opcional, porque o Track continua salvando sozinho. Clique ou use Ctrl+S para salvar na hora. A página mostra quando foi salva e quem mudou por último."],

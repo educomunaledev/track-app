@@ -79,6 +79,7 @@ class Scheduler:
         task_ids: list[int] | None = None,
         month: str | None = None,
         book: int | None = None,
+        goto: str = "",
     ) -> dict:
         with self._feed_lock:
             item = {"id": self._next_id, "at": now_iso(), "title": title, "body": body,
@@ -89,6 +90,8 @@ class Scheduler:
                 item["month"] = month
             if book:  # caderno que chegou da equipe: o aviso tem "Abrir"
                 item["book"] = book
+            if goto:  # botão do aviso: "clean" (limpeza das repetidas) | "stickies" (lembretes)
+                item["goto"] = goto
             self._next_id += 1
             quiet = self.silent(kind)
             if not quiet:
@@ -129,6 +132,8 @@ class Scheduler:
             row["month"] = item["month"]
         if item.get("book"):
             row["book"] = item["book"]
+        if item.get("goto"):
+            row["goto"] = item["goto"]
         # `n` não volta a 1 quando o programa abre de novo (o `id` volta)
         row |= {"n": max((i["n"] for i in old), default=0) + 1, "read": read}
         self.db.set_settings({"notice_box": [*old, row][-BOX_MAX:]})

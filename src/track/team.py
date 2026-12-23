@@ -25,7 +25,7 @@ from datetime import date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
-from . import __version__, errors, nbshare
+from . import __version__, errors, lines, nbshare
 from . import gamification as gm
 from . import pet as petmod
 from .files import TaskFiles
@@ -654,6 +654,7 @@ class TeamSync:
         self.store = store
         self.files = TaskFiles(store, lambda: folder(self.db))  # anexos (0.8.15)
         self.nb = nbshare.NbShare(self)  # anotações da equipe (0.8.3)
+        self.lines = lines.Lines(self)  # demandas designadas nas páginas (0.8.22)
         self.notify = (
             notify  # (título, texto, kind=...) -> aviso na tela e no Windows (Scheduler.push)
         )
@@ -889,6 +890,8 @@ class TeamSync:
             step("pedidos", self.check_mail)
             step("compartilhadas", self.check_shares)
             step("concluidas", self.check_done)
+            step("designadas", self.lines.run)
+            step("limpeza", self.lines.check_clean)
             step("anexos", self.files.sync, wait=not self.cache_ttl)
             step("brincadeiras", self.check_fun)
             step("gravar de novo", self.publish)  # o que mudou nesta volta vai já, não na próxima
@@ -1545,8 +1548,14 @@ class TeamSync:
                 "id": row["share_id"],
                 "people": json.loads(row.get("share_people") or "[]"),
             }
+        if row.get("quiet"):  # quem mudou escolheu não avisar
+            req["quiet"] = True
+        if row.get("by") == row["peer_id"]:  # a própria pessoa se designou: não precisa aceitar
+            req["take"] = True
         if row.get("cancel"):
             req["cancel"] = True
+            if row.get("undo"):  # foi engano: sai do quadro da pessoa mesmo já aceita
+                req["undo"] = True
         try:
             _write_atomic(base / "pedidos" / row["peer_id"] / f"{row['id']}.json", req)
         except OSError as exc:
@@ -1563,13 +1572,13 @@ class TeamSync:
             raise ValueError("essa pessoa saiu da equipe")
         return base, peer
 
-    def suggest(self, to: str, data: dict) -> dict:
+    def suggest(self, to: str, data: dict, rid: str = "", by: str = "") -> dict:
         base, peer = self._peer(to)
-        row = {"id": secrets.token_hex(8), "dir": "out", "peer_id": to, "peer_nick": peer.get("nick") or "",
+        row = {"id": rid or secrets.token_hex(8), "dir": "out", "peer_id": to, "peer_nick": peer.get("nick") or "",
                "created_at": _now(), "rev": 0, **self._req_fields(data)}  # fmt: skip
-        self._send_request(base, row)
+        self._send_request(base, {**row, "by": by})
         self._insert_request(row)
-        return self.requests()
+        return {**self.requests(), "id": row["id"]}
 
     def _insert_request(self, row: dict) -> None:
         with self.db.tx() as c:
@@ -1585,7 +1594,9 @@ class TeamSync:
                 (*fields.values(), rid, way),
             )
 
-    def edit_request(self, rid: str, data: dict, from_screen: bool = False) -> dict:
+    def edit_request(
+        self, rid: str, data: dict, from_screen: bool = False, quiet: bool | None = None
+    ) -> dict:
         """Muda uma sugestão que eu já mandei. Esperando resposta: a pessoa vê a versão nova.
         Aceita: o Track dela muda a tarefa e avisa. Recusada: vai de novo para ela responder."""
         row = self.db.one("SELECT * FROM team_requests WHERE id = ? AND dir = 'out'", (rid,))
@@ -1598,10 +1609,12 @@ class TeamSync:
         if all(new[k] == row[k] for k in REQ_FIELDS) and row["status"] != "declined":
             return self.requests()
         base, _ = self._peer(row["peer_id"])
+        if quiet is None:  # a chave "Avisar quem faz" vale para toda edição
+            quiet = not self.db.settings().get("tell_edits", True)
         new.update(rev=row["rev"] + 1, edited_at=_now(), edit_state="")
         if row["status"] == "declined":
             new.update(status="pending", reason="", answered_at=None)
-        self._send_request(base, {**row, **new})
+        self._send_request(base, {**row, **new, "quiet": quiet})
         self._update_request(rid, "out", new)
         return self.requests()
 
@@ -1626,7 +1639,11 @@ class TeamSync:
         if req.get("cancel"):  # quem mandou desistiu (ou excluiu a sugestão)
             if row["status"] in ("pending", "later"):
                 self._say(f"↩️ {who} cancelou um pedido", row["title"][:120], kind="info")
-            elif row["status"] == "accepted" and not row["share_id"] and row["task_id"]:
+            elif (
+                row["status"] == "accepted"
+                and row["task_id"]
+                and (not row["share_id"] or req.get("undo"))
+            ):
                 # já estava no quadro: aberta vai para Removidas (dá para restaurar); concluída fica
                 t = self.db.one(
                     "SELECT completed_at, removed_at FROM tasks WHERE id = ?", (row["task_id"],)
@@ -1635,7 +1652,7 @@ class TeamSync:
                     self.store.remove_task(row["task_id"])
                     self._say(f"↩️ {who} excluiu uma tarefa que tinha sugerido", row["title"][:120]
                               + "\nFoi para Configurações › Removidas, se quiser restaurar.", kind="info")  # fmt: skip
-            if row["status"] in ("pending", "later") or not row["share_id"]:
+            if row["status"] in ("pending", "later") or not row["share_id"] or req.get("undo"):
                 with self.db.tx() as c:
                     c.execute("DELETE FROM team_requests WHERE id = ? AND dir = 'in'", (row["id"],))
             self._drop_request(row["id"])
@@ -1668,7 +1685,8 @@ class TeamSync:
             ).strip()
             text = re.sub(r"\s+", " ", text or new["notes"])
             body += f"\n📝 {text[:160]}{'…' if len(text) > 160 else ''}"
-        self._say(said, body)
+        if not req.get("quiet"):
+            self._say(said, body)
         self._reply(row["id"])
 
     def _edit_task(self, row: dict, new: dict) -> str:
@@ -1775,7 +1793,8 @@ class TeamSync:
                 "created_at": req.get("at") or _now(), "rev": _rev(req), **fields, **share,
             })  # fmt: skip
             due = fields["due_date"]
-            if self.db.settings().get("team_auto") and self._auto(rid, req, bool(share)):
+            auto = self.db.settings().get("team_auto") or req.get("take")
+            if auto and self._auto(rid, req, bool(share)):
                 said += 1
                 continue
             self._say(
@@ -1825,7 +1844,7 @@ class TeamSync:
             log.warning("equipe: não deu para aceitar sozinho", exc_info=True)
             return False
         t = self.store.task(tid)
-        where = "Já está no Quadro" if t["due_date"] else "Já está no Radar"
+        where = "Já está no Radar" if t["rec_auto"] == 2 else "Já está no Quadro"
         due = f" · prazo {date.fromisoformat(t['due_date']).strftime('%d/%m')}" if t["due_date"] else ""  # fmt: skip
         who = req.get("from_nick") or "Alguém"
         self._say(
@@ -1933,16 +1952,13 @@ class TeamSync:
         reason = re.sub(r"\s+", " ", reason or "").strip()[:300]
         task_id = None
         if answer == "accepted":
-            radar = self.db.one(
-                "SELECT id FROM columns WHERE kind = 'radar' AND archived = 0 ORDER BY position LIMIT 1"
+            mine = row["peer_id"] == self.db.settings().get("team_id")
+            note = (
+                ""
+                if mine
+                else f"Sugerida por {row['peer_nick']} (equipe)."
+                + (f"\n\n{row['notes']}" if row["notes"] else "")
             )
-            note = f"Sugerida por {row['peer_nick']} (equipe)." + (
-                f"\n\n{row['notes']}" if row["notes"] else ""
-            )
-            if row[
-                "due_date"
-            ]:  # com prazo: direto para Hoje/Pendente e para o Calendário; sem prazo, Radar
-                radar = None
             if row["share_id"]:
                 me = self.db.settings().get("team_id")
                 names = [
@@ -1955,7 +1971,7 @@ class TeamSync:
                 "title": row["title"], "notes": note, "due_date": row["due_date"], "due_time": row["due_time"],
                 "priority": row["priority"], "agenda": row["agenda"],
                 "checklist": [{"text": x, "done": False} for x in json.loads(row["checklist"] or "[]")],
-                "column_id": radar["id"] if radar else None, "position": "top",
+                "by_date": True, "position": "top",  # Radar até o prazo chegar perto
             })  # fmt: skip
             task_id = t["id"]
             if row["share_id"]:
@@ -2078,19 +2094,20 @@ class TeamSync:
         with self.db.tx() as c:
             c.execute("DELETE FROM team_requests WHERE id = ? AND dir = 'out'", (rid,))
 
-    def unshare(self, tid: int, pid: str) -> dict:
-        """Cancela o convite de quem ainda não aceitou."""
+    def unshare(self, tid: int, pid: str, undo: bool = False) -> dict:
+        """Cancela o convite de quem ainda não aceitou. `undo` = designei errado: tira também de quem
+        já aceitou (a tarefa dela vai para Removidas; concluída fica)."""
         sid = self.store.task(tid)["share_id"]
         row = self._share_rows(sid).get(pid)
         if not row:
             raise ValueError("essa pessoa não está na demanda")
-        if row["status"] == "accepted":
+        if row["status"] == "accepted" and not undo:
             raise ValueError("a pessoa já aceitou: agora a tarefa também é dela")
         if row["status"] != "declined":
             base = folder(self.db)
             if not base:
                 raise ValueError("entre na equipe primeiro")
-            self._send_request(base, {**row, "rev": row["rev"] + 1, "cancel": True})
+            self._send_request(base, {**row, "rev": row["rev"] + 1, "cancel": True, "undo": undo})
         self._forget(row["id"])
         if not self._share_rows(sid):
             with self.db.tx() as c:
@@ -2261,7 +2278,7 @@ class TeamSync:
     def asks(self) -> list[dict]:
         """Demandas esperando a minha resposta: aparecem no Quadro, tracejadas, até eu responder."""
         return [
-            _out(r)
+            {**_out(r), "far": self.store._far(r["due_date"])}
             for r in self.db.all(
                 "SELECT * FROM team_requests WHERE dir = 'in' AND status IN ('pending', 'later') "
                 "ORDER BY created_at DESC"

@@ -1,6 +1,6 @@
 // Track · sugerir tarefa para alguém da equipe (e editar depois): a mesma ficha de uma tarefa
 // normal, mas só vai para a pessoa ao clicar em Enviar (nada é salvo sozinho aqui).
-import { api, h, $, icon, seg, toast, dateField, timeField, pickerOpen, closePicker, fmtDate, fmtFull, confirmBox } from "./core.js";
+import { S, api, h, $, icon, seg, toast, dateField, timeField, pickerOpen, closePicker, fmtDate, fmtFull, confirmBox } from "./core.js";
 import { prop, quickDates } from "./task.js";
 
 export const ANS = { pending: ["⏳", "Aguardando resposta"], later: ["⏰", "Vai ver depois"], accepted: ["✅", "Aceita"], declined: ["✖", "Recusada"] };
@@ -20,7 +20,20 @@ function stateText(r, nick) {
 }
 
 // p = { id, nick, me } · r = sugestão já enviada (editar) ou null (nova)
-export function suggestSheet(p, r = null, after = null) {
+/** Chave "Avisar quem faz": a mesma em todo lugar (ficha, calendário das Anotações, arrastar). */
+export function tellBox() {
+  return h("label", { class: "tell", title: "Ligado: quem faz recebe um aviso do que mudou. Desligado: muda sem avisar. Excluir e designar sempre avisam." },
+    h("input", { type: "checkbox", checked: S.settings.tell_edits !== false, onchange: async (e) => {
+      const on = e.target.checked;
+      S.settings.tell_edits = on;
+      document.querySelectorAll(".tell input").forEach((x) => { x.checked = on; });
+      try { S.settings = await api("PATCH", "/api/settings", { tell_edits: on }); } catch { /* o api() já avisou */ }
+    } }), "🔔 Avisar quem faz");
+}
+
+// line = aberta de uma linha das Anotações: {group: quem faz, save(campos), who: trocar quem faz, drop: excluir, one: tirar uma pessoa}
+export function suggestSheet(p, r = null, after = null, line = null) {
+  const group = line?.group || [];
   const nick = p.me ? "você" : p.nick;
   const v = { title: r?.title || "", notes: r?.notes || "", due_date: r?.due_date || null, due_time: r?.due_time || null,
     priority: r?.priority ?? 1, agenda: r?.agenda || "me", checklist: [...(r?.checklist || [])] };
@@ -76,10 +89,12 @@ export function suggestSheet(p, r = null, after = null) {
     sending = true; status.textContent = "Enviando…";
     const body = { ...v, checklist: v.checklist.filter((x) => x.trim()) };
     try {
-      if (r) await api("PATCH", `/api/team/requests/${r.id}`, body);
+      if (line) await line.save(body);
+      else if (r) await api("PATCH", `/api/team/requests/${r.id}`, body);
       else await api("POST", "/api/team/suggest", { to: p.id, ...body });
     } catch { sending = false; status.textContent = "Não enviou"; return; } // o api() já avisou o motivo
     close(true);
+    if (line) { after?.(); return; }
     if (r) toast("✎ Edição enviada", r.status === "accepted" ? `A tarefa muda no quadro de ${nick} em segundos, ou quando o Track abrir lá.` : "Chega em segundos, ou quando o Track abrir lá.", { kind: "ok", ms: 4000 });
     else toast("📨 Sugestão enviada", p.me ? "Aparece no seu Quadro em poucos segundos." : `Já aparece no Quadro de ${p.nick}, para aceitar ou recusar. Você é avisado da resposta.`, { kind: "ok", ms: 3500 });
     after?.();
@@ -100,12 +115,18 @@ export function suggestSheet(p, r = null, after = null) {
     toast("🗑️ Sugestão excluída", r.title, { ms: 3000 });
     after?.();
   };
+  const leave = (fn) => { if (dirty()) { status.textContent = "Envie as alterações antes."; status.classList.add("rk-err"); } else { close(true); setTimeout(fn, 30); } };
   const st = r ? ANS[r.status] : null;
   const side = h("div", { class: "sheet-side" },
-    r ? h("div", { class: "sg-state " + r.status }, h("b", {}, r.edit_state === "done" ? "🏁 Já concluída" : `${st[0]} ${st[1]}`), h("small", {}, stateText(r, nick)),
+    line ? h("div", { class: "sg-who" }, h("small", { class: "muted" }, "Quem faz"),
+      group.map((x) => h("div", { class: "sg-one" }, h("b", {}, x.nick), h("small", { class: "muted" }, x.edit_state === "done" ? "🏁 Concluída" : (ANS[x.status] || ANS.pending).join(" ")),
+        group.length > 1 ? h("button", { class: "icon-btn", title: `Tirar ${x.nick}`, "aria-label": `Tirar ${x.nick}`, onclick: () => leave(() => line.one(x)) }, icon("x", 13)) : null)),
+      h("button", { type: "button", class: "btn small", onclick: () => leave(line.who) }, "👤 Mudar quem faz…"),
+      line.note ? h("small", { class: "muted" }, line.note) : null) : null,
+    line && !(r.edit_state === "done" && r.done_note) ? null : r ? h("div", { class: "sg-state " + r.status }, h("b", {}, r.edit_state === "done" ? "🏁 Já concluída" : `${st[0]} ${st[1]}`), h("small", {}, stateText(r, nick)),
       r.edit_state === "done" && r.done_note ? h("p", { class: "cm-quote" }, `💬 ${r.done_note}`) : null,
       h("small", { class: "muted" }, `Enviada em ${fmtFull(r.created_at.slice(0, 10))}${r.edited_at ? ` · editada ${fmtDate(r.edited_at.slice(0, 10)).toLowerCase()} às ${r.edited_at.slice(11, 16)}` : ""}`))
-      : h("div", { class: "sg-state" }, h("small", {}, `Aparece no Quadro de ${nick} como "aguardando" (sem prazo, no Radar). Aceitou, fica; recusou, sai. Depois de enviar, você ainda pode editar por aqui.`)),
+      : h("div", { class: "sg-state" }, h("small", {}, `Aparece no Quadro de ${nick} como "aguardando" (no Radar, se o prazo estiver longe). Aceitou, fica; recusou, sai. Depois de enviar, você ainda pode editar por aqui.`)),
     prop("Prioridade", seg([[0, "Baixa"], [1, "Normal"], [2, "Alta", "flag"]], v.priority, (x) => { v.priority = x; touch(); }, "Prioridade")),
     prop("Prazo", h("div", { class: "row tight" }, due, time), quickDates((x) => { due.setValue(x); setDue(x); })),
     prop("Agenda", seg([["me", "Da pessoa", "user"], ["area", "Da área", "users"], ["both", "As duas"]], v.agenda, (x) => { v.agenda = x; touch(); }, "Agenda")));
@@ -117,9 +138,10 @@ export function suggestSheet(p, r = null, after = null) {
       h("div", { class: "sheet-main" }, h("div", { class: "sec-l" }, `Anotações para ${nick}`), notes, h("div", { class: "sec-l" }, "Checklist"), list),
       side),
     h("footer", { class: "sheet-foot" },
-      r && !r.share_id ? h("button", { class: "btn ghost danger", title: "Excluir esta sugestão", onclick: drop }, icon("trash", 14), "Excluir") : null,
-      h("span", { class: "muted sg-to" }, r ? `Sugerida para ${nick}` : `Sugerir para ${nick}${p.me ? " (teste)" : ""}`),
+      r && !r.share_id ? h("button", { class: "btn ghost danger", title: line ? "Excluir esta demanda" : "Excluir esta sugestão", onclick: line ? () => { close(true); setTimeout(line.drop, 30); } : drop }, icon("trash", 14), "Excluir") : null,
+      h("span", { class: "muted sg-to" }, line ? `Para ${nick}` : r ? `Sugerida para ${nick}` : `Sugerir para ${nick}${p.me ? " (teste)" : ""}`),
       h("span", { class: "meta-info" }), status,
+      r ? tellBox() : null,
       cancel,
       h("button", { class: "btn primary", title: "Ctrl+Enter", onclick: send }, r ? "Enviar alterações" : "Enviar")));
   const onKey = (e) => {

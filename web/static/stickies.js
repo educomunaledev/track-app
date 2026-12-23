@@ -32,7 +32,8 @@ const keyOf = (s) => (s.folder_id ? `f${s.folder_id}` : String(s.book_id || 0));
 const inFolder = (s, fk) => keyOf(s) === fk || `f${bookOf(s)?.folder_id || ""}` === fk; // pasta = os dela e os dos cadernos dela
 // da equipe = o caderno ou a pasta é compartilhado
 const isTeam = (s) => !!(bookOf(s)?.shared_id || folderOf(s)?.shared_id);
-const inScope = (s) => L.scope === "all" || (L.scope === "team") === isTeam(s);
+const forMe = (s) => !!s.person && s.person === S.settings.team_id;
+const inScope = (s) => L.scope === "all" || (L.scope === "me" ? forMe(s) : (L.scope === "team") === isTeam(s));
 const shown = (s) => (L.book ? s.book_id === L.book
   : inScope(s) && (!L.filter || (L.filter.startsWith("f") ? inFolder(s, L.filter) : keyOf(s) === L.filter)));
 
@@ -45,7 +46,7 @@ function bookFilter() {
   const chip = (v, ...label) => h("button", { class: "st-f" + (L.filter === v ? " on" : ""), "aria-pressed": String(L.filter === v),
     onclick: async () => { await flushStickies(); L.filter = v; draw(); } }, ...label);
   const scope = anyTeam ? h("div", { class: "st-scope", role: "group", "aria-label": "De quem" },
-    [["all", "Todos"], ["mine", "Meus"], ["team", "👥 Da equipe"]].map(([v, t]) => h("button", { class: "st-f" + (L.scope === v ? " on" : ""),
+    [["all", "Todos"], ["mine", "Meus"], ["team", "👥 Da equipe"], ["me", "👤 Marcados para mim"]].map(([v, t]) => h("button", { class: "st-f" + (L.scope === v ? " on" : ""),
       "aria-pressed": String(L.scope === v), onclick: async () => { await flushStickies(); L.scope = v; localStorage.setItem("track.stscope", v); L.filter = ""; draw(); } }, t))) : null;
   const places = folders.length || books.length ? h("div", { class: "st-filter", role: "group", "aria-label": "Mostrar lembretes de" },
     chip("", "Todos"), keys.has("0") ? chip("0", "Sem caderno") : null,
@@ -69,6 +70,21 @@ function bookChip(s) {
         name ? h("button", { onclick: () => set({ book_id: null, folder_id: null }) }, "↩ Deixar solto") : null);
     }) }, b ? L.icon(b, 14) : f ? L.folderIcon(f) : "📒", name && !L.book ? h("span", { class: "st-bn" }, name) : null,
   team ? h("span", { class: "nb-team-mk", "aria-hidden": "true" }, "👥") : null);
+}
+// de quem é: só em lembrete da equipe (os outros só eu vejo). A pessoa recebe um aviso.
+function personChip(s) {
+  if (!isTeam(s) || !S.teamOn) return null;
+  const on = !!s.person, mine = forMe(s);
+  return h("button", { class: "st-date st-who" + (on ? " has" : "") + (mine ? " me" : ""), title: on ? `Para ${s.person_nick} · clique para mudar` : "Marcar uma pessoa",
+    "aria-label": on ? `Para ${s.person_nick}` : "Marcar uma pessoa", onclick: async (e) => {
+      const at = e.currentTarget;
+      let people;
+      try { people = await api("GET", "/api/team/people"); } catch { return; }
+      const set = (id, nick) => async () => { openPop?.(); await flushStickies(); await patch(s.id, { person: id, person_nick: nick }); draw(); };
+      pop(at, () => h("div", { class: "nb-pop-menu st-books" }, h("small", { class: "muted" }, "Para quem é"),
+        [{ id: S.settings.team_id, nick: S.settings.team_nick, me: true }, ...people].map((p) => h("button", { class: p.id === s.person ? "on" : "", onclick: set(p.id, p.nick) }, "👤 ", p.nick, p.me ? " (você)" : "")),
+        on ? h("button", { onclick: set("", "") }, "↩ Tirar a pessoa") : null));
+    } }, "👤", on ? h("span", { class: "st-bn" }, mine ? "você" : s.person_nick) : null);
 }
 // lembrete da equipe que chega com o mural aberto aparece sozinho (não mexe enquanto escreve)
 function watchTeam(root) {
@@ -164,9 +180,9 @@ function note(s) {
       h("button", { class: "st-check" + (s.done ? " on" : ""), title: s.done ? "Voltar para os lembretes" : "Feito",
         "aria-label": s.done ? "Desmarcar feito" : "Marcar como feito", "aria-pressed": String(!!s.done),
         onclick: () => toggleDone(s) }, s.done ? icon("check", 13) : null),
-      dateChip(s), bookChip(s),
+      dateChip(s), bookChip(s), personChip(s),
       h("span", { class: "st-sp" }),
-      isTeam(s) && s.shared_by ? h("small", { class: "st-by muted", title: `Última alteração: ${s.shared_by}` }, s.shared_by) : null,
+      isTeam(s) && s.shared_by && !s.person ? h("small", { class: "st-by muted", title: `Última alteração: ${s.shared_by}` }, s.shared_by) : null,
       h("button", { class: "st-ic", title: "Cor", "aria-label": "Mudar a cor", onclick: (e) => pop(e.currentTarget, (close) =>
         h("div", { class: "st-colors" }, STICKY_COLORS.map(([c, name]) => h("button", { class: "st-sw" + (c === s.color ? " on" : ""), "data-c": c,
           title: name, "aria-label": name, onclick: async () => { close(); localStorage.setItem("track.stcolor", c); await patch(s.id, { color: c }); draw(); } })))) },

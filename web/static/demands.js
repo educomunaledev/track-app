@@ -25,7 +25,7 @@ const no = { id: null, text: "" };  // recusando: sobrevive a um redesenho no me
 async function answer(r, a, reason = "") {
   try { await api("POST", `/api/team/requests/${r.id}/answer`, { answer: a, reason }); } catch { return false; }  // api() já avisou
   no.id = null; no.text = "";
-  toast(a === "accepted" ? (r.due_date ? "✅ Aceita: está no Quadro e no Calendário" : "✅ Aceita: está no Radar (sem prazo)")
+  toast(a === "accepted" ? (r.far ? `✅ Aceita: está no Radar${r.due_date ? " até o prazo chegar perto" : " (sem prazo)"}` : "✅ Aceita: está no Quadro e no Calendário")
     : a === "later" ? "⏰ Lembro você amanhã" : "Recusada: saiu do Quadro", `${r.peer_nick} é avisado.`, { kind: "ok", ms: 2500 });
   await S.actions.refresh();
   return true;

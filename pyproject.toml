@@ -1,6 +1,6 @@
 [project]
 name = "track"
-version = "0.8.21"
+version = "0.8.22"
 description = "Track · to-do pessoal gamificado (quadro, calendário, recorrências e lembretes)"
 readme = "README.md"
 requires-python = ">=3.12"

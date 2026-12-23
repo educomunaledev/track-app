@@ -862,6 +862,40 @@ def create_app(
         except ValueError as exc:
             raise Invalid(str(exc)) from exc
 
+    @app.post("/api/notebook/lines")
+    def notebook_lines(data: dict = Body(default={})):
+        """De quem é cada linha designada da página, e como está (só banco, sem rede)."""
+        return [team.lines.info(x) for x in (data.get("lines") or [])[:300] if isinstance(x, dict)]
+
+    @app.post("/api/notebook/line")
+    def notebook_line(data: dict = Body(default={})):
+        """Mudar, trocar quem faz ou excluir a demanda de uma linha."""
+        try:
+            return team.lines.change(data)
+        except LookupError as exc:
+            raise NotFound(str(exc)) from exc
+        except ValueError as exc:
+            raise Invalid(str(exc)) from exc
+
+    @app.get("/api/team/clean")
+    def team_clean_list():
+        return team.lines.repeated()
+
+    @app.post("/api/team/clean")
+    def team_clean(data: dict = Body(default={})):
+        """Tira as repetidas que a pessoa marcou (vão para Removidas)."""
+        try:
+            return team.lines.clean(data.get("keys") or [])
+        except ValueError as exc:
+            raise Invalid(str(exc)) from exc
+
+    @app.post("/api/team/clean/ask")
+    def team_clean_ask():
+        try:
+            return team.lines.ask_clean()
+        except ValueError as exc:
+            raise Invalid(str(exc)) from exc
+
     @app.get("/api/team/people")
     def team_people():
         return team.members()
@@ -891,9 +925,9 @@ def create_app(
             raise Invalid(str(exc)) from exc
 
     @app.delete("/api/tasks/{tid}/share/{pid}")
-    def task_unshare(tid: int, pid: str):
+    def task_unshare(tid: int, pid: str, undo: bool = False):
         try:
-            return team.unshare(tid, pid)
+            return team.unshare(tid, pid, undo)
         except ValueError as exc:
             raise Invalid(str(exc)) from exc
 
@@ -1062,6 +1096,8 @@ def create_app(
             "pets",
             "pet_dog",
             "rec_linked",
+            "asked_radar",
+            "team_clean_id",
             "pets_dressed",
             "coins_back",
             "team_unsent",
@@ -1085,7 +1121,7 @@ def create_app(
             "ui_zoom",
         ):  # só pelo próprio programa
             data.pop(k, None)
-        for k in ("team_play", "team_jokes", "team_strip", "recap_popup", "team_auto", "notifications", "notify_off", "notify_tasks",
+        for k in ("team_play", "team_jokes", "team_strip", "recap_popup", "team_auto", "tell_edits", "notifications", "notify_off", "notify_tasks",
                   "notify_team", "notify_fun", "notify_update", "notify_game", "notify_tickets", "gpu_off"):  # fmt: skip
             if k in data:
                 data[k] = bool(data[k])
