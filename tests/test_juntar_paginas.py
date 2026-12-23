@@ -562,3 +562,19 @@ def test_dois_digitando_na_mesma_linha(semente):
         base = nbmerge.merge3(f"<p>{base}</p>", f"<p>{m}</p>", f"<p>{t}</p>")[3:-4]
         i, j = n, k
     assert base == ele + "Reunião com todos" + ela
+
+
+def test_um_muda_o_tamanho_do_dia_enquanto_o_outro_escreve():
+    base = cal().replace("<tbody>", "<tbody><tr><th>Dom</th><th>Seg</th></tr>")
+    largo = base.replace("<th>Seg</th>", '<th style="width: 30%">Seg</th>').replace(
+        '<tr><td data-date="2026-12-01"', '<tr style="height: 150px"><td data-date="2026-12-01"'
+    )
+    escrito = base.replace(
+        "<b>2</b></div><div><br></div>", "<b>2</b></div><div>Entregar o painel</div>"
+    )
+    assert largo != base != escrito
+    for juntos in (merge3(base, largo, escrito), merge3(base, escrito, largo)):
+        assert '<th style="width: 30%">Seg</th>' in juntos
+        assert '<tr style="height: 150px">' in juntos
+        assert juntos.count("Entregar o painel") == 1
+        assert juntos.count("data-date") == 14

@@ -1194,6 +1194,13 @@ body[data-view="notebook"] .view { overflow: hidden; padding-bottom: 0; }
 .nb-ed .nb-cal thead tr:first-child th { text-align: center; font-size: 16px; font-family: var(--font-d, var(--font)); background: color-mix(in srgb, var(--accent) 20%, transparent); }
 .nb-ed .nb-cal thead tr:nth-child(2) th { text-align: center; font-size: 12px; color: var(--muted); }
 .nb-ed .nb-cal td { height: 96px; font-size: 13px; }
+/* tamanho dos dias (nbcalsize.js): com largura escolhida a tabela obedece aos títulos Dom..Sáb, e a palavra comprida quebra */
+.nb-ed table.nb-cal:has(th[style*="width"]) { table-layout: auto; }
+.nb-ed .nb-cal td, .nb-ed .nb-cal th { overflow-wrap: anywhere; }
+.nb-ed .nb-cal tr[style*="height"] td { height: auto; }
+.nb-ed.nb-rs-col, .nb-ed.nb-rs-col * { cursor: col-resize !important; }
+.nb-ed.nb-rs-row, .nb-ed.nb-rs-row * { cursor: row-resize !important; }
+.nb-sheet:has(.nb-cal) { max-width: 1500px; }
 .nb-ed .nb-cal td > div, .nb-ed .nb-cal td > p { margin: 0 0 2px; }
 .nb-ed .nb-cal td span[style*="background"] { border-radius: 4px; padding: 0 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .nb-ed .nb-dn { display: flex; align-items: baseline; gap: 6px; margin-bottom: 3px !important; }

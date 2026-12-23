@@ -10,6 +10,7 @@ import { renderStickies, loadStickies, stickyCount, flushStickies, addSticky } f
 import { sideMini, setSideMini } from "./sidebar.js";
 import { tellBox } from "./suggest.js";
 import { LINE, lines, oneEach, okAttr, stripMarks, unmark } from "./nblines.js";
+import { daySizes, resizeDay, resized } from "./nbcalsize.js";
 
 const N = { pages: [], books: [], page: null, book: 0,  // book = caderno clicado (ou o da página aberta)
   ed: null, root: null, shell: null, list: null, range: null,
@@ -68,6 +69,7 @@ function walk(node, keepColors) {
         const v = el.style.getPropertyValue(p);
         if (v && !/url\(|expression|javascript/i.test(v)) keep.push(`${p}: ${v}`);
       }
+      if (tag === "TR" && keepColors && /^\d+(\.\d+)?px$/.test(el.style.height) && el.closest(".nb-cal")) keep.push(`height: ${el.style.height}`); // altura da semana no calendário
       if (keep.length) el.setAttribute("style", keep.join("; ")); else el.removeAttribute("style");
     }
     if (el.hasAttribute("class")) {
@@ -1741,6 +1743,7 @@ function wireEditor() {
   ed.addEventListener("keydown", onKey);
   ed.addEventListener("copy", () => rememberCopy(false));
   ed.addEventListener("cut", () => rememberCopy(true));
+  daySizes(ed, { changed, hold: (on) => { N.hold = on; } });
   ed.addEventListener("pointerdown", (e) => N.lines.down(e));
   ed.addEventListener("paste", onPaste);
   ed.addEventListener("drop", onDrop);
@@ -2603,11 +2606,14 @@ function calMenu(e, cell) {
   N.range = getSelection().getRangeAt(0).cloneRange();
   const anchor = h("span", { style: { position: "fixed", left: `${e.clientX}px`, top: `${e.clientY}px`, width: "1px", height: "1px" } });
   document.body.append(anchor);
+  const sizeItem = (close, ic, text, step) => h("button", { onmousedown: (ev) => ev.preventDefault(), onclick: () => { close(); resizeDay(cell, step); changed(); } }, h("span", { class: "nb-mi" }, ic), text);
   const line = planLine(e.target), colors = line?.textContent.trim() ? (close) => h("div", { class: "nb-kinds", role: "group", "aria-label": "Tipo da linha" },
     PLAN.map(([l, c]) => h("button", { class: "nb-kind", style: { "--c": c }, onmousedown: (ev) => ev.preventDefault(), onclick: () => { close(); paintLine(line, c); } }, l))) : () => null;
   popover(anchor, (close) => h("div", { class: "nb-pop-menu" }, colors(close), mine ? mine.map((f) => f(close)) :
     h("button", { onmousedown: (ev) => ev.preventDefault(), onclick: () => { close(); toTask(); } }, icon("check", 14), S.teamOn ? "Virar tarefa ou designar…" : "Virar tarefa"),
-    h("button", { onmousedown: (ev) => ev.preventDefault(), onclick: () => { close(); sendPlan(); } }, h("span", { class: "nb-mi" }, "📅"), "Designar o mês…")));
+    h("button", { onmousedown: (ev) => ev.preventDefault(), onclick: () => { close(); sendPlan(); } }, h("span", { class: "nb-mi" }, "📅"), "Designar o mês…"),
+    h("hr"), sizeItem(close, "＋", "Aumentar este dia", 1), sizeItem(close, "－", "Diminuir este dia", -1),
+    resized(cell.closest("table")) ? sizeItem(close, "↺", "Tamanho padrão dos dias", 0) : null));
   setTimeout(() => anchor.remove(), 0);
 }
 function cellMenu(e) {

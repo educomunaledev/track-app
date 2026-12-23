@@ -4,6 +4,10 @@
 import { S, api, h, modal } from "./core.js";
 
 export const NEWS = [
+  ["0.8.23", [
+    ["↔️", "Dias do tamanho que você quiser", "No calendário do mês das Anotações, arraste a linha entre os dias para mudar a largura, ou a de baixo para mudar a altura. No botão direito também: Aumentar, Diminuir e Tamanho padrão."],
+    ["🖥️", "Mais espaço para escrever", "Página com calendário do mês agora aproveita a largura da tela."],
+  ]],
   ["0.8.22", [
     ["📅", "Calendário das Anotações vivo", "Clique na linha designada para abrir e editar, arraste para mudar o dia e use o botão direito para trocar a pessoa ou excluir. Do lado de cada uma aparece quem faz."],
     ["🔔", "Avisar ou não", "\"Avisar quem faz\" escolhe se a pessoa recebe um aviso do que você mudou. Só quem designou e os administradores da equipe mudam."],

@@ -48,7 +48,7 @@ const MANUAL = [
   ["📝", "Anotações", "Pasta › Caderno › Página. Tudo salva sozinho.", [
     ["Rascunho", "Folha rápida, fora dos cadernos. Depois você guarda ou apaga."],
     ["Virar tarefa", "Selecione um trecho e aperte Ctrl+Alt+T. No calendário do mês, o dia já vira o prazo."],
-    ["Calendário do mês", "Clique na linha com ✓ para editar, arraste para mudar o dia, botão direito para trocar a pessoa ou excluir. \"Designar o mês\" cria tudo de uma vez, com resumo antes."],
+    ["Calendário do mês", "Clique na linha com ✓ para editar, arraste para mudar o dia, botão direito para trocar a pessoa ou excluir. Arraste as bordas dos dias para mudar o tamanho. \"Designar o mês\" cria tudo de uma vez, com resumo antes."],
     ["Apagou sem querer?", "No ⋯ da página, abra Versões anteriores."],
     ["Da equipe", "No ⋯ de um caderno ou página: Compartilhar, com algumas pessoas ou com a equipe toda. Quem participa escreve junto, ao vivo, e vê o cursor dos outros, e 🔔 Notificar avisa que mudou. No calendário, selecione o texto de um dia para virar tarefa sua ou de um colega."],
   ]],
