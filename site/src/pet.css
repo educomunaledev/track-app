@@ -1,0 +1,128 @@
+.mascot .pup g { transform-box: view-box; }
+.mascot .p-shut, .mascot .p-calm, .mascot .p-yawn, .mascot .p-heart, .mascot .p-zzz, .ph-peek .p-yawn, .ph-peek .p-mouth { opacity: 0; }
+.mascot .p-dog { transform-origin: 50% 96%; }
+.mascot .p-tail { transform-origin: 67% 84.5%; }
+.mascot .p-head { transform-origin: 50% 57.5%; }
+.mascot .p-ear-l { transform-origin: 35% 22%; }
+.mascot .p-ear-r { transform-origin: 65% 22%; }
+.mascot .p-eyes { transform-origin: 100px 72px; }
+.mascot .p-heart { transform-origin: 150px 60px; }
+/* partes em camadas (rig em mascot.js): só transform, quem move é a placa de vídeo */
+.mascot .rig, .mascot .rig span { position: absolute; inset: 0; display: block; }
+.mascot:has(> .rig) { position: relative; }
+.ph-dog > .pup-walk:has(> .rig) { position: absolute; }
+.mascot .rig svg { position: absolute; inset: 0; }
+.mascot .rig .p-tail, .mascot .rig .p-leg, .mascot .rig .p-head, .mascot .rig .p-ear, .mascot .rig .p-dog { will-change: transform; }
+.mascot .p-head .p-head { animation: none !important; transform: none !important; translate: none !important; rotate: none !important; }
+.mascot.live.big .p-dog { animation: pup-breathe 3.6s ease-in-out infinite; }
+.mascot.live.big .p-head { animation: pup-nod 3.6s ease-in-out infinite; translate: calc(var(--gx, 0) * 2.2%) calc(var(--gy, 0) * 1.4%); rotate: calc(var(--gx, 0) * 5deg); transition: translate .45s ease-out, rotate .45s ease-out; }
+.mascot.live.big .p-tail { animation: pup-sway 2.4s ease-in-out infinite; }
+.mascot.live.big .p-ear-l { animation: pup-ear 3.6s ease-in-out .25s infinite; }
+.mascot.live.big .p-ear-r { animation: pup-ear 3.6s ease-in-out .4s infinite reverse; }
+.mascot.sleep.live.big .p-tail, .mascot.sleep.live.big .p-head, .mascot.sleep.live.big .p-ear { animation: none; }
+.mascot.live.look .p-head { animation: pup-look 1.7s ease-in-out; }
+.mascot.live.look-b .p-head { animation: pup-look-b 1.7s ease-in-out; }
+.mascot.live.perk .p-ear-l { animation: pup-perk .9s ease-in-out; }
+.mascot.live.perk .p-ear-r { animation: pup-perk .9s ease-in-out reverse; }
+.mascot.live.flick .p-ear-r { animation: pup-flick .26s ease-in-out 2; }
+.mascot.live.paw .p-leg.fore.a { animation: pup-paw 1.3s ease-in-out; }
+.mascot.live.paw .p-head { animation: pup-look 1.3s ease-in-out; }
+/* andando: uma pata por vez (traseira, dianteira do mesmo lado…); 62% do tempo no chão, o resto no ar. Correndo: trote, em diagonal */
+.pup-walk .p-leg, .pup-aside .p-leg { animation: pup-pace 1.3s linear infinite; animation-delay: calc(var(--ph, 0) * -1.3s); }
+.run .pup-walk .p-leg { animation: pup-step .4s ease-in-out infinite alternate; animation-delay: 0s; }
+.run .pup-walk .p-leg.b { animation-direction: alternate-reverse; }
+.pup-walk .p-ear-l, .pup-walk .p-ear-r { animation: pup-flap .65s ease-in-out infinite alternate; }
+.pup-walk .p-head { animation: pup-trot .65s ease-in-out infinite alternate; }
+.pup-walk.halt .p-leg, .pup-walk.halt .p-ear { animation: none; }
+.mascot.live.sad.big .p-head { animation: pup-low 5.2s ease-in-out infinite; }
+.mascot.live.sad.big .p-tail { animation: pup-sway 5.2s ease-in-out infinite; }
+.mascot.live.sad.big.look .p-head { animation: pup-look 1.7s ease-in-out; }
+.mascot.live.sad.big.look-b .p-head { animation: pup-look-b 1.7s ease-in-out; }
+@keyframes pup-low { 0%, 100% { transform: translateY(1.6%) rotate(3deg); } 50% { transform: translateY(2.8%) rotate(1.5deg); } }
+@keyframes pup-nod { 50% { transform: translateY(-1.1%) rotate(.9deg); } }
+@keyframes pup-sway { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(7deg); } }
+@keyframes pup-ear { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(3deg); } }
+@keyframes pup-look { 0%, 100% { transform: none; } 22%, 72% { transform: translate(-3%, .6%) rotate(-6deg); } }
+@keyframes pup-look-b { 0%, 100% { transform: none; } 22%, 72% { transform: translate(2.4%, -1.6%) rotate(6deg); } }
+@keyframes pup-perk { 0%, 100% { transform: rotate(0); } 30%, 70% { transform: rotate(9deg) scaleY(1.06); } }
+@keyframes pup-flick { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-13deg); } }
+@keyframes pup-paw { 0%, 100% { transform: none; } 30%, 70% { transform: rotate(16deg) translateY(-3.5%); } 50% { transform: rotate(22deg) translateY(-4.5%); } }
+@keyframes pup-pace { 0% { transform: rotate(calc(var(--d, 1) * -13deg)); } 62% { transform: rotate(calc(var(--d, 1) * 14deg)); } 80% { transform: translateY(-2.6%) rotate(calc(var(--d, 1) * 2deg)); } 100% { transform: rotate(calc(var(--d, 1) * -13deg)); } }
+@keyframes pup-step { from { transform: rotate(-15deg); } to { transform: rotate(15deg); } }
+@keyframes pup-flap { from { transform: rotate(-5deg); } to { transform: rotate(8deg); } }
+@keyframes pup-trot { from { transform: translateY(0); } to { transform: translateY(-2%) rotate(2deg); } }
+.mascot.live.blink .p-eyes { transform: scaleY(.08); }
+.mascot.live.blink .p-shut { opacity: 1; }
+.mascot.live.wag .p-tail { animation: pup-wag .28s ease-in-out 6; }
+.mascot.live.hover .p-tail { animation: pup-wag .34s ease-in-out 5; }
+.mascot.live.hover .p-ear-l { transform: rotate(9deg); }
+.mascot.live.hover .p-ear-r { transform: rotate(-9deg); }
+.mascot .p-ear-l, .mascot .p-ear-r { transition: transform .25s; }
+.mascot.live.tilt .p-head { animation: pup-tilt .65s ease-in-out; }
+.mascot.live.happy .p-dog { animation: pup-jump .7s ease-out 2; }
+.mascot.live.happy .p-tail { animation: pup-wag .16s ease-in-out 8; }
+.mascot.live.happy .p-heart { animation: pup-heart 1.3s ease-out; }
+.mascot.live.proud .p-head { animation: pup-proud 1.6s ease-in-out; }
+.mascot.live.proud .p-tail { animation: pup-wag .2s ease-in-out 7; }
+.mascot.live.stretch .p-dog { animation: pup-stretch 2.2s ease-in-out; }
+.mascot.live.stretch .p-yawn { animation: pup-yawn 2.2s ease-in-out; }
+.mascot.live.stretch .p-eyes { animation: pup-yawn-eyes 2.2s ease-in-out; }
+.mascot.live.out .p-dog { animation: pup-out 1.2s cubic-bezier(.3,1.4,.5,1) both; }
+.mascot.sleep .p-eyes { opacity: 0; }
+.mascot.sleep .p-shut, .mascot.sleep .p-calm { opacity: 1; }
+.mascot.sleep .p-mouth, .mascot.wild .p-mouth { opacity: 0; }
+.mascot.wild .p-calm { opacity: 1; }
+.mascot.sleep .p-zzz { animation: pup-zzz 3s ease-in-out infinite; }
+.mascot.sleep.live.big .p-dog { animation-duration: 5.5s; }
+@keyframes pup-halo { 50% { transform: translateY(-3px); } }
+.mascot.live.big .p-halo { animation: pup-halo 2.6s ease-in-out infinite; }
+.pet-still .p-halo { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .mascot.live.big .p-halo { animation: none; } }
+@keyframes pup-breathe { 50% { transform: scale(1.01, 1.02); } }
+@keyframes pup-wag { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-16deg); } 75% { transform: rotate(10deg); } }
+@keyframes pup-tilt { 0%, 100% { transform: rotate(0); } 40%, 70% { transform: rotate(-12deg); } }
+@keyframes pup-jump { 0%, 100% { transform: translateY(0) scale(1); } 15% { transform: translateY(0) scale(1.05, .93); } 45% { transform: translateY(-14px) scale(.97, 1.04); } 75% { transform: translateY(0) scale(1.03, .97); } }
+@keyframes pup-heart { 0% { opacity: 0; transform: scale(.3); } 25% { opacity: 1; transform: scale(1.1); } 100% { opacity: 0; transform: translateY(-30px) scale(.9); } }
+@keyframes pup-proud { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-8deg) translateY(-3px); } 55% { transform: rotate(8deg) translateY(-3px); } 80% { transform: rotate(0) translateY(-5px); } }
+@keyframes pup-stretch { 0%, 100% { transform: none; } 30% { transform: scale(1.06, .9); } 60% { transform: scale(.96, 1.06) translateY(-4px); } }
+@keyframes pup-yawn { 30%, 70% { opacity: 1; } 0%, 100% { opacity: 0; } }
+@keyframes pup-yawn-eyes { 30%, 70% { opacity: 0; } }
+@keyframes pup-out { 0% { opacity: 0; transform: translate(-46px, 26px) scale(.45); } 60% { opacity: 1; } 100% { transform: none; } }
+@keyframes pup-zzz { 0% { opacity: 0; transform: translate(0, 6px); } 30%, 70% { opacity: 1; } 100% { opacity: 0; transform: translate(8px, -10px); } }
+.pet-still .mascot *, .pet-still .mascot { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) { .mascot *, .mascot { animation: none !important; transition: none !important; } }
+/* 0.4.0: casinha do mascote */
+button.pl-pup { padding: 0; grid-template: 100% / 100%; cursor: pointer; color: inherit; font: inherit; }
+.pup-walk .p-leg.rv, .run .pup-walk .p-leg.rv { animation: pup-lift .65s ease-in-out infinite alternate; animation-delay: 0s; }
+.pup-walk .p-leg.rv.b, .run .pup-walk .p-leg.rv.b { animation-direction: alternate-reverse; }
+.pk-grip svg, .pk-play svg { width: 100%; height: auto; }
+.pk-toys { position: absolute; z-index: 4; left: 12px; bottom: 12px; display: flex; gap: 4px; padding: 5px; border-radius: 13px; background: rgba(24, 28, 44, .62); }
+.pk-toys button { display: grid; place-items: center; width: 34px; height: 34px; padding: 5px; border: 0; border-radius: 9px; background: rgba(255, 255, 255, .86); cursor: pointer; line-height: 0; }
+.pk-toys button:hover, .pk-toys button:focus-visible { background: #fff; outline: 2px solid var(--accent); }
+.pk-toys svg { width: 24px; height: 24px; }
+.pk-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.pk-card { position: absolute; z-index: 5; left: 0; right: 0; bottom: 14px; margin: 0 auto; width: max-content; display: flex; align-items: center; gap: 14px; max-width: calc(100% - 28px); padding: 10px 12px 10px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); }
+.pk-card.up { bottom: auto; top: 66px; } /* o cachorro está embaixo: a ficha vai para cima */
+.pk-card[hidden] { display: none; }
+.pk-card b, .pk-card small { display: block; }
+
+/* passagem de em pé para sentado ou deitado: o corpo se abaixa (--sit e --lie em dogline.js) e aí entra o desenho da
+   pose (dogpose.js, petPose em mascot.js) */
+.mascot .p-torso, .mascot .p-leg, .mascot .p-neck { transition: transform .36s cubic-bezier(.45, 0, .4, 1); }
+.mascot.to-sit .p-torso, .mascot.to-sit .p-torso .p-neck, .mascot.to-sit .p-leg { transform: var(--sit); }
+.mascot.to-lie .p-torso, .mascot.to-lie .p-torso .p-neck, .mascot.to-lie .p-leg { transform: var(--lie); }
+.pet-still .mascot :is(.p-torso, .p-leg, .p-neck) { transition: none; }
+
+/* -------- convite da retrospectiva, no alto do Progresso -------- */
+.prog .rc-hero { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 14px 18px; border: 0; color: #fff; background: linear-gradient(100deg, #2b1166, #6a3be0 60%, #c81e5b); }
+.rc-hero .em { font-size: 28px; line-height: 1; }
+.rc-hero > div { flex: 1 1 220px; min-width: 0; display: grid; gap: 2px; }
+.rc-hero b { font: 800 18px/1.2 var(--font-d); }
+.rc-hero small { color: rgb(255 255 255 / .88); }
+.rc-hero button { height: 34px; padding: 0 16px; border: 1px solid rgb(255 255 255 / .55); border-radius: 999px; background: transparent; color: #fff; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.rc-hero button.main { border-color: #ffd84d; background: #ffd84d; color: #2b1166; }
+.rc-hero button:hover { filter: brightness(1.1); }
+.rc-hero button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+/* -------- retrospectiva 0.8.2: mais telas, mais movimento (só transform e opacity) -------- */
+.rw-shapes { position: absolute; inset: 0; }

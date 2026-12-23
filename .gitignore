@@ -1,0 +1,24 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+.env
+.env.*
+*.db
+*.sqlite
+build_log.txt
+.dev-data/
+
+# simulado com dados fictícios (scripts/simulado.py)
+/simulado/
+/Simulado*.cmd
+
+# site: bibliotecas baixadas, cachorros copiados do web/static e o resultado da montagem
+/site/node_modules/
+/site/src/pet/
+/site/publicar/

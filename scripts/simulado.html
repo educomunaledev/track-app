@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Painel do simulado</title>
+<style>
+:root { color-scheme: light dark; --bg: light-dark(#e9ebf0, #0f1116); --p: light-dark(#f5f6f8, #1a1d26);
+  --l: light-dark(#d5d9e2, #2b303c); --t: light-dark(#1c2130, #e8eaf0); --m: light-dark(#5c6478, #98a0b3); --a: #5565e0; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--t); font: 14px/1.45 "Segoe UI", system-ui, sans-serif; }
+main { max-width: 1000px; margin: 0 auto; padding: 22px 18px 80px; display: grid; gap: 14px; }
+header, .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+h1 { font-size: 21px; margin: 0; flex: 1; }
+h2 { font-size: 15px; margin: 0 0 3px; }
+p { margin: 0 0 10px; color: var(--m); }
+section { background: var(--p); border: 1px solid var(--l); border-radius: 14px; padding: 15px 16px; min-width: 0; }
+button, select { font: 600 13px "Segoe UI", system-ui; color: var(--t); background: var(--p); border: 1px solid var(--l);
+  border-radius: 9px; padding: 6px 11px; cursor: pointer; }
+button:hover { border-color: var(--a); }
+button:focus-visible, select:focus-visible { outline: 2px solid var(--a); outline-offset: 2px; }
+button.pri { background: var(--a); border-color: var(--a); color: #fff; }
+.tb { overflow: auto; margin-top: 12px; }
+table { width: 100%; border-collapse: collapse; }
+td, th { padding: 6px 8px; border-top: 1px solid var(--l); text-align: left; }
+th { border: 0; color: var(--m); font-size: 12px; }
+td .row { flex-wrap: nowrap; }
+tr.ok td:nth-child(2) { color: var(--m); text-decoration: line-through; }
+#msg { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--t); color: var(--bg);
+  border-radius: 11px; padding: 10px 16px; max-width: 90vw; font-weight: 600; }
+#msg:empty { display: none; }
+#msg.erro { background: #c93b3b; color: #fff; }
+</style>
+<main>
+<header><h1>🧪 Painel do simulado</h1><button class="pri" data-a="abrir">Abrir o Track</button><button data-a="encerrar">Encerrar simulado</button></header>
+<section>
+  <h2>Colegas</h2>
+  <p>Faça um colega agir. Se você mandar uma demanda: Ana aceita e conclui em 1 a 2 minutos, Bruno recusa, Carla aceita, Diego nunca responde e usa uma versão antiga.</p>
+  <div class="row"><select id="quem" aria-label="Colega"></select>
+    <button data-g="mandar">Me manda demanda</button><button data-g="prazo">Demanda com prazo</button>
+    <button data-g="dividir">Divide demanda comigo</button><button data-g="concluir">Conclui uma tarefa</button>
+    <button data-g="react">Reage no pódio</button><button data-g="prank">Apronta comigo</button><button data-g="visit">Visita minha casinha</button></div>
+</section>
+<section>
+  <h2>Servidor que atualiza os chamados</h2>
+  <p id="srv"></p>
+  <div class="row"><button data-a="agora">Atualizar agora</button><button data-a="servidor" id="lig"></button>
+    <button data-a="falhar">Falhar na próxima vez</button><button data-a="assumir" id="ass" hidden>Servidor volta a atualizar</button></div>
+</section>
+<section>
+  <h2>Lista de chamados</h2>
+  <p>Faz o papel da lista do Microsoft Lists. A mudança chega ao Track depois que o servidor atualiza: a cada 2 minutos ou em "Atualizar agora".</p>
+  <div class="row"><select id="dono" aria-label="Responsável do chamado novo"></select><button class="pri" data-a="chamado">Criar chamado</button></div>
+  <div class="tb"><table><thead><tr><th>ID<th>Título<th>Responsável<th>Status<th></thead><tbody id="lista"></tbody></table></div>
+</section>
+</main>
+<div id="msg" role="status"></div>
+<script>
+const $ = (s) => document.querySelector(s);
+let timer, first = true, last = "";
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const opts = (sel, list, cur) => { sel.replaceChildren(...list.map(([v, n]) => el("option", { value: v, textContent: n, selected: v === cur }))); return sel; };
+
+function say(text, bad) {
+  const m = $("#msg");
+  m.textContent = text; m.className = bad ? "erro" : "";
+  clearTimeout(timer); timer = setTimeout(() => { m.textContent = ""; }, 6000);
+}
+
+async function go(action, data = {}) {
+  try {
+    const r = await (await fetch("/" + action, { method: "POST", headers: { "X-Simulado": "1" }, body: JSON.stringify(data) })).json();
+    say(r.erro || r.msg, !!r.erro);
+  } catch { say("O simulado está fechado. Abra de novo pelo arquivo Simulado.", true); }
+  if (action !== "encerrar") load();
+}
+
+function line(c, names) {
+  const who = opts(el("select", { onchange: (ev) => { ev.target.blur(); go("dono", { id: c.id, dono: ev.target.value }); } }),
+    [...names.map((n) => [n, n]), ["", "Sem responsável"]], c.dono);
+  who.setAttribute("aria-label", "Responsável do chamado " + c.id);
+  const done = c.status === "Concluído";
+  return el("tr", { className: done ? "ok" : "" }, el("td", { textContent: c.id }), el("td", { textContent: c.titulo }), el("td", {}, who),
+    el("td", { textContent: c.status }), el("td", {}, el("div", { className: "row" },
+      el("button", { textContent: done ? "Reabrir" : "Concluir", onclick: () => go("status", { id: c.id }) }),
+      el("button", { textContent: "Excluir", onclick: () => go("excluir", { id: c.id }) }))));
+}
+
+async function load() {
+  let e;
+  try { e = await (await fetch("/estado")).json(); } catch { $("#srv").textContent = "O simulado está fechado."; return; }
+  $("#srv").textContent = (e.passou ? "Outro computador passou a atualizar. " : e.servidor ? "Ligado. " : "Desligado. ")
+    + (e.at ? `Última atualização às ${e.at.slice(11, 16)}, por ${e.por}.` : "") + (e.falhar ? " A próxima vai falhar." : "");
+  $("#lig").textContent = e.servidor ? "Desligar" : "Ligar";
+  $("#ass").hidden = !e.passou;
+  if (first) {
+    first = false;
+    opts($("#quem"), e.gente.map((g) => [g.k, g.nick]));
+    opts($("#dono"), [...e.nomes.map((n) => [n, n === e.eu ? n + " (você)" : n]), ["", "Sem responsável"]], e.eu);
+  }
+  const key = JSON.stringify(e.lista);
+  if (key === last || document.activeElement?.closest?.("#lista select")) return;
+  last = key;
+  $("#lista").replaceChildren(...e.lista.map((c) => line(c, e.nomes)));
+}
+
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("button");
+  if (b?.dataset.g) go(b.dataset.g, { quem: $("#quem").value });
+  else if (b?.dataset.a) go(b.dataset.a, b.dataset.a === "chamado" ? { dono: $("#dono").value } : {});
+});
+load();
+setInterval(load, 3000);
+</script>
+</html>

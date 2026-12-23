@@ -1,0 +1,13 @@
+{
+  "name": "track-site",
+  "version": "1.0.0",
+  "description": "Site do Track",
+  "license": "MIT",
+  "dependencies": {
+    "@fontsource-variable/onest": "^5.3.2",
+    "@fontsource-variable/unbounded": "^5.3.1",
+    "esbuild": "^0.28.2",
+    "lenis": "^1.3.32",
+    "three": "^0.188.0"
+  }
+}

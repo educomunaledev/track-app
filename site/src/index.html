@@ -1,0 +1,61 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!--
+  Track · criado e desenvolvido por Eduardo Comunale
+  https://github.com/educomunaledev
+-->
+<title>Track: do caos ao feito</title><meta name="author" content="Eduardo Comunale">
+<link rel="canonical" href="%SITE%"><meta property="og:type" content="website"><meta property="og:locale" content="pt_BR"><meta property="og:site_name" content="Track">
+<meta property="og:url" content="%SITE%"><meta property="og:title" content="Track: do caos ao feito"><meta property="og:description" content="Organizador de tarefas para Windows, com XP, ranking e um cachorro para cuidar. Criado por Eduardo Comunale.">
+<meta property="og:image" content="%SITE%img/capa.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="Track: do caos ao feito. Criado por Eduardo Comunale"><meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Track","operatingSystem":"Windows","applicationCategory":"BusinessApplication","url":"%SITE%","author":{"@type":"Person","name":"Eduardo Comunale","url":"%AUTOR%","sameAs":["%LINKEDIN%"]},"offers":{"@type":"Offer","price":"0","priceCurrency":"BRL"}}</script>
+<meta name="description" content="Organizador de tarefas gamificado para Windows. Sem conta, com os dados no seu PC.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='26' fill='%237c70f8'/%3E%3Ccircle cx='50' cy='50' r='30' fill='none' stroke='%23fecb57' stroke-width='8'/%3E%3Cpath d='M37 51L46 60L64 41' stroke='%23fff' stroke-width='9.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<style>/*CSS*/</style></head><body>
+<a class="skip" href="#quadro">Ir para o conteúdo</a>
+<canvas id="gl" aria-hidden="true"></canvas>
+<header><a class="brand" href="#topo"><span id="logo"></span><b>Track</b></a><nav><a class="btn small ghost" data-link="repo">GitHub</a><a class="btn small" href="#baixar">Baixar</a></nav></header>
+<main>
+<section id="topo" class="ch hero"><div class="wrap"><h1>Do caos<br>ao feito.</h1>
+<p>O Track é um organizador de tarefas para Windows. Ele mostra o que é para hoje, lembra dos prazos e transforma cada entrega em XP.</p>
+<div class="row"><a class="btn" data-link="zip" data-goatcounter-click="baixar-inicio">Baixar para Windows</a><a class="btn ghost" href="#quadro">Testar aqui mesmo</a></div>
+<p class="fine">Sem criar conta. Os dados ficam no seu PC. <a href="#telas">Ver as telas</a></p><p class="by">Criado por <b>Eduardo Comunale</b></p></div></section>
+
+<section id="quadro" class="ch board-ch"><div class="stick"><div class="wrap wide">
+<div class="head"><h2>Tudo no lugar.</h2><p>A coluna Hoje se monta sozinha com o que vence ou foi planejado para hoje. <strong>Arraste um cartão para Concluído.</strong></p></div>
+<div id="board" class="app"></div></div></div></section>
+
+<section id="escrever" class="ch write"><div class="wrap wide"><h2>Uma linha basta.</h2>
+<p>Escreva a tarefa inteira de uma vez. O Track separa etiqueta, prioridade, dia e hora.</p>
+<form id="quick"><div class="q-box"><div id="q-mirror" aria-hidden="true"></div><textarea id="q" rows="1" spellcheck="false" aria-label="Nova tarefa" autocomplete="off"></textarea></div>
+<div class="q-foot"><div id="q-out" aria-live="polite"></div><button class="btn">Adicionar ao Quadro</button></div></form>
+<div class="row tries"><span>Experimente</span><button type="button" data-t="Ligar para o contador @amanhã 9h">amanhã às 9h</button><button type="button" data-t="Comprar café #copa !baixa">prioridade baixa</button><button type="button" data-t="Renovar o seguro @+10 #casa">daqui a 10 dias</button></div></div></section>
+
+<section id="calendario" class="ch cal-ch"><div class="wrap wide cal-grid"><div><h2>O que se repete volta sozinho.</h2>
+<p>Escolha uma regra e veja onde ela cai no mês. Feriados nacionais já vêm marcados.</p><div id="rules" role="radiogroup" aria-label="Repetição"></div>
+<div class="note"><div class="n-top"><b>Ata da reunião</b><span>Hoje, 10h</span></div><ul class="n-body"><li>Próximo encontro na outra semana.</li><li><span id="ata">Mandar o resumo do mês até sexta.</span></li></ul><button type="button" class="btn small" id="ata-btn">Virar tarefa</button></div></div>
+<div><div id="cal" class="app"></div><div id="toast" class="app" role="note"><span id="t-logo"></span><div><b>Enviar relatório</b><br><span>Lembrete: hoje às 14h</span></div></div></div></div></section>
+
+<section id="cachorro" class="ch dog-ch"><div class="wrap wide dog-grid"><div class="d-left"><h2>Cada entrega veste o cachorro.</h2><p>São 10 níveis, com uma fantasia em cada um. Escolha a raça e as cores do seu.</p>
+<div class="lvl"><label for="lv"><b id="lv-n"></b><span id="lv-t"></span></label><input id="lv" type="range" min="0" max="10" value="8"></div>
+<div class="row" id="poses"></div></div>
+<button type="button" id="dog" class="wait" aria-label="Fazer carinho no cachorro"></button>
+<div class="d-right"><h3 id="br-n"></h3><div id="breeds" role="radiogroup" aria-label="Raça"></div><h3 id="co-n"></h3><div id="colors" role="radiogroup" aria-label="Cor do pelo"></div></div></div></section>
+
+<section id="equipe" class="ch dark team-ch"><div class="wrap wide team-grid"><div><h2>Equipe,<br>sem vigilância.</h2><p>Não tem servidor: a equipe usa uma pasta compartilhada. Entrar é opcional, e cada um escolhe o que mostra.</p>
+<div class="seg" id="share" role="radiogroup" aria-label="O que a equipe vê"></div><ul id="seen" class="app"></ul></div>
+<div><div id="podium"></div><div id="ask" class="app"></div></div></div></section>
+
+<section id="fim" class="ch dark end-ch"><div class="stick"><h2 id="closed">Dia fechado.</h2></div></section>
+
+<section id="baixar" class="dark dl"><div class="wrap wide">
+<div class="dl-top"><div><h2>Comece amanhã às 8h.</h2><p>Para Windows. Grátis e de código aberto.</p></div><div class="row"><a class="btn big" data-link="zip" data-goatcounter-click="baixar-fim">Baixar o Track</a><a class="btn big line" data-link="repo" data-goatcounter-click="abrir-github">Ver no GitHub</a></div></div>
+<div id="telas"><h3>O Track de verdade</h3><div class="seg" id="shots" role="radiogroup" aria-label="Telas do Track"></div><figure><a id="shot-a" target="_blank" title="Abrir em tamanho real"><img id="shot" width="2040" height="1200" loading="lazy" alt=""></a><figcaption id="shot-t" aria-live="polite"></figcaption></figure></div>
+<ol class="steps"><li><b>Descompacte o arquivo</b><span>O botão Baixar já traz o arquivo .zip do Track. Extraia em Documentos.</span></li><li><b>Abra o Track.exe</b><span>Ele se instala no seu usuário e cria o atalho na área de trabalho.</span></li><li><b>Ligue os lembretes</b><span>Em Configurações, marque “Abrir junto com o Windows”.</span></li></ol>
+<div class="two"><div class="warn"><h3>“O Windows protegeu o computador”</h3><p>Esse aviso pode aparecer porque o Track ainda não tem assinatura digital. Para abrir, clique em <b>Mais informações</b> e depois em <b>Executar assim mesmo</b>. No computador da empresa, siga as regras da TI.</p></div>
+<div class="faq"><details><summary>Funciona sem internet?</summary><p>Sim. Só a parte da equipe espera a rede voltar.</p></details><details><summary>Onde ficam as minhas tarefas?</summary><p>No seu computador, com cópia de segurança diária. Atualizar o programa não apaga nada.</p></details><details><summary>Preciso participar do ranking?</summary><p>Não. Tudo funciona sem entrar numa equipe.</p></details><details><summary>E as reuniões do Outlook?</summary><p>Aparecem no Calendário, só para leitura, com o Outlook clássico aberto. Vem desligado.</p></details><details><summary>Tem para celular ou Mac?</summary><p>Não. Por enquanto, só Windows.</p></details></div></div>
+<footer><div class="sign"><small>Criado e desenvolvido por</small><strong>Eduardo Comunale</strong><span><a data-link="autor">GitHub</a><a data-link="linkedin" hidden>LinkedIn</a></span></div>
+<div class="legal"><span>© 2026 Eduardo Comunale</span><span>Os desenhos dos cachorros partiram de imagens feitas com IA.</span>%AVISO%<span><a href="licencas.txt">Licenças de terceiros</a></span></div></footer></div></section>
+</main>
+<div id="day" aria-hidden="true"><div id="walker"><time id="clock">8h00</time><span id="wdog"></span></div></div>
+<div id="live" class="sr" aria-live="polite"></div>
+<script>/*JS*/</script>%CONTADOR%</body></html>
