@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -496,7 +497,13 @@ def create_app(
     def book_team(bid: int, data: dict = Body(...)):
         if data.get("on", True) and not team.db.settings().get("team_id"):
             raise Invalid("entre numa equipe antes (Configurações › Equipe)")
-        return team.nb.share_book(bid, bool(data.get("on", True)))
+        return team.nb.share_book(bid, bool(data.get("on", True)), data.get("to"))
+
+    @app.post("/api/notebook/{pid}/team")
+    def page_team(pid: int, data: dict = Body(...)):
+        if data.get("on", True) and not team.db.settings().get("team_id"):
+            raise Invalid("entre numa equipe antes (Configurações › Equipe)")
+        return team.nb.share_page(pid, bool(data.get("on", True)), data.get("to"))
 
     @app.post("/api/nb-folders/{fid}/team")
     def folder_team(fid: int, data: dict = Body(...)):
@@ -505,8 +512,15 @@ def create_app(
         return team.nb.share_folder(fid, bool(data.get("on", True)))
 
     @app.get("/api/notebook/{pid}/team")
-    def nb_team_info(pid: int):
-        team.nb.watch()
+    def nb_team_info(pid: int, spot: str = "", leave: bool = False):
+        if leave:  # saiu da página: o meu sinal some da tela dos outros
+            team.nb.left(pid)
+            return {"shared": False}
+        try:
+            where = json.loads(spot) if spot else None
+        except ValueError:
+            where = None
+        team.nb.watch(pid, where)
         return team.nb.info(pid)
 
     @app.post("/api/notebook/sync")

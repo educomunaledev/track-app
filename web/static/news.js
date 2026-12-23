@@ -4,6 +4,13 @@
 import { S, api, h, modal } from "./core.js";
 
 export const NEWS = [
+  ["0.8.21", [
+    ["🤝", "Escrever juntos, ao vivo", "Com a mesma página aberta, o que cada um escreve aparece para o outro em 1 a 2 segundos, com o cursor e o nome da pessoa. Até na mesma linha, os textos se juntam."],
+    ["💾", "Botão Salvar", "Opcional, porque o Track continua salvando sozinho. Clique ou use Ctrl+S para salvar na hora. A página mostra quando foi salva e quem mudou por último."],
+    ["✅", "Designar pelo calendário", "Nas Anotações, selecione o texto de um dia e clique em \"Virar tarefa ou designar\". Escolha você, um colega ou vários: cada um recebe o aviso."],
+    ["📨", "Só no quadro de quem faz", "O que você designa para outra pessoa não entra no seu Quadro, a não ser que você se escolha também. Em página da equipe, o Track pergunta para quem é."],
+    ["👤", "Compartilhar com quem você quiser", "No ⋯ de um caderno ou de uma página: Compartilhar. Escolha as pessoas ou a equipe toda. Elas também precisam desta versão."],
+  ]],
   ["0.8.20", [
     ["🐾", "Patas de verdade", "Sentado, deitado, dormindo, se coçando e de barriga para cima, o cachorro ganhou patas inteiras, com dedos, na cor certa de cada raça."],
   ]],

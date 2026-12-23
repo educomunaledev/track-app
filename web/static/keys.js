@@ -42,6 +42,7 @@ const KEYS = [
     [["M"], "Ligar ou desligar a música", "Ele lembra a sua escolha."],
   ]],
   ["notebook", "📝", "Anotações", "Com o cursor dentro da página.", [
+    [["Ctrl S"], "Salvar agora", "É opcional: o Track salva sozinho enquanto você escreve."],
     [["Ctrl B", "I", "U"], "Negrito, itálico, sublinhado", "", "/"],
     [["Ctrl Alt 1", "2", "3"], "Título 1, 2 ou 3", "Ctrl+Alt+0 volta ao texto normal.", "/"],
     [["Ctrl -", "+"], "Letra menor ou maior", "", "/"],

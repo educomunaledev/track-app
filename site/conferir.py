@@ -18,6 +18,7 @@ SIZES = {
     "notebook": (1366, 650),
     "baixa": (1093, 520),
     "celular": (375, 812),
+    "iphone-safari": (390, 664),  # altura que sobra com as barras do Safari
 }
 PLACES = {"1-topo": "0", "2-quadro": "T[1]+(m?700:B)", "3-calendario": "T[3]+(m?500:100)", "4-cachorro": "T[4]+100",
           "5-equipe": "T[5]+(m?500:180)", "6-telas": "document.querySelector('#telas').getBoundingClientRect().top+scrollY-80",

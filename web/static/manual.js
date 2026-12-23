@@ -49,7 +49,7 @@ const MANUAL = [
     ["Rascunho", "Folha rápida, fora dos cadernos. Depois você guarda ou apaga."],
     ["Virar tarefa", "Selecione um trecho e aperte Ctrl+Alt+T. No calendário do mês, o dia já vira o prazo."],
     ["Apagou sem querer?", "No ⋯ da página, abra Versões anteriores."],
-    ["Da equipe", "No ⋯ de uma pasta ou caderno: Compartilhar com a equipe. Todos veem e editam, e 🔔 Notificar avisa que mudou."],
+    ["Da equipe", "No ⋯ de um caderno ou página: Compartilhar, com algumas pessoas ou com a equipe toda. Quem participa escreve junto, ao vivo, e vê o cursor dos outros, e 🔔 Notificar avisa que mudou. No calendário, selecione o texto de um dia para virar tarefa sua ou de um colega."],
   ]],
   ["👥", "Minha, da área e equipe", "Quem vê o quê.", [
     ["Minha", "Só você vê, a não ser que escolha mostrar tudo à equipe."],

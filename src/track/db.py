@@ -374,6 +374,26 @@ MIGRATIONS: list[str] = [
     ALTER TABLE tickets ADD COLUMN note_id TEXT NOT NULL DEFAULT '';   -- número dele lá, para trocar se eu editar
     UPDATE tickets SET note = COALESCE((SELECT done_note FROM tasks t WHERE t.id = tickets.task_id AND t.completed_at IS NOT NULL), '');
     """,
+    # 25 (0.8.21): anotações da equipe se juntam (nb_base = as últimas versões que já estiveram na pasta, para
+    # saber o que cada um mudou) e caderno ou página pode ir só para algumas pessoas (share_to; vazio = todos)
+    """
+    CREATE TABLE nb_base (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        sid TEXT NOT NULL,                       -- shared_id da página
+        sig TEXT NOT NULL,
+        rev INTEGER NOT NULL DEFAULT 0,
+        title TEXT NOT NULL DEFAULT '', icon TEXT NOT NULL DEFAULT '', paper TEXT NOT NULL DEFAULT 'plain',
+        content TEXT NOT NULL DEFAULT '', removed INTEGER NOT NULL DEFAULT 0,
+        parent TEXT NOT NULL DEFAULT '',
+        chain TEXT NOT NULL DEFAULT '[]'         -- assinaturas das versões anteriores dela
+    );
+    CREATE INDEX nb_base_sid ON nb_base (sid, id);
+    ALTER TABLE notebooks ADD COLUMN share_to TEXT NOT NULL DEFAULT '';     -- [{id, nick}] | '' = todos da equipe
+    ALTER TABLE notebooks ADD COLUMN share_owner TEXT NOT NULL DEFAULT '';  -- team_id de quem escolheu as pessoas
+    ALTER TABLE notebook ADD COLUMN own_share TEXT;                         -- página compartilhada sozinha: a pasta dela
+    ALTER TABLE notebook ADD COLUMN share_to TEXT NOT NULL DEFAULT '';
+    ALTER TABLE notebook ADD COLUMN share_owner TEXT NOT NULL DEFAULT '';
+    """,
 ]
 
 # (nome, cor, ícone, tipo): Pendente usa o tipo "normal"
@@ -449,6 +469,8 @@ DEFAULT_SETTINGS = {
     "nb_notes_seen": [],  # e os dos colegas que já avisei
     "nb_templates": [],  # modelos de página feitos pela pessoa (0.8.4)
     "nb_editing": {},  # página da equipe que estou editando {page, at}
+    "nb_share_left": [],  # o que dividiram comigo e eu removi (0.8.21): não volta
+    "nb_from_others": None,  # caderno "Compartilhadas comigo"
     "nb_share_gone": [],  # cadernos da equipe apagados aqui (somem para todos)  # ano do último presente de Natal (store.xmas_gift)  # modo leve (0.8.3): sem animação, desenho simples, sem música nem confete
     "pet_breed": "vira",  # raça (pet.BREEDS)
     "pet_house": {},

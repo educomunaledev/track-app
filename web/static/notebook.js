@@ -2,7 +2,7 @@
 // mês e desenhos. Editor próprio (contenteditable + execCommand), sem bibliotecas externas.
 // O conteúdo é HTML guardado no banco; ao abrir e ao colar passa por clean() (só tags/estilos
 // seguros, sem scripts nem endereços externos).
-import { S, api, h, icon, toast, confirmBox, MONTHS, DOW, todayISO, fmtFull, seg, gameToasts, modal, findLinks, openLink } from "./core.js";
+import { S, api, h, dateField, icon, toast, confirmBox, MONTHS, DOW, todayISO, fmtFull, seg, gameToasts, modal, findLinks, openLink } from "./core.js";
 import { openDrawing, drawingHTML } from "./drawing.js";
 import { exportDialog } from "./nbexport.js";
 import { calendarGoTo } from "./calendar.js";
@@ -21,7 +21,7 @@ const KEEP = new Set(["P", "DIV", "BR", "SPAN", "B", "STRONG", "I", "EM", "U", "
 const DROP = new Set(["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "LINK", "META", "TITLE", "HEAD",
   "NOSCRIPT", "TEMPLATE", "FORM", "INPUT", "BUTTON", "TEXTAREA", "SELECT", "VIDEO", "AUDIO", "CANVAS"]);
 const ATTRS = {
-  "*": ["style", "class", "colspan", "rowspan", "data-task", "data-owner", "data-tag"],
+  "*": ["style", "class", "colspan", "rowspan", "data-task", "data-owner", "data-to", "data-tag"],
   LI: ["data-done"], TABLE: ["data-month"], TD: ["data-date"], A: ["href", "data-page", "data-sid"], SPAN: ["data-person"],
   H1: ["data-fold"], H2: ["data-fold"], H3: ["data-fold"], IMG: ["src", "alt", "width"], FIGURE: ["data-h", "contenteditable"],
   SVG: ["viewbox", "xmlns", "preserveaspectratio"],
@@ -50,6 +50,7 @@ function walk(node, keepColors) {
       // trecho que virou tarefa: só um número, e não vale em texto vindo de fora
       if (n === "data-task" && (!keepColors || !/^\d+$/.test(a.value))) { el.removeAttribute(a.name); continue; }
       if (n === "href" && !/^(https?:|mailto:)/i.test(a.value.trim())) el.removeAttribute(a.name);
+      if (n === "data-to" && a.value.length > 120) el.removeAttribute(a.name);
       if (n === "data-tag" && !TAGS.some((t) => t[0] === a.value)) el.removeAttribute(a.name);
       if (n === "data-fold" && a.value !== "1") el.removeAttribute(a.name);
       if (n === "data-page" && !/^\d+$/.test(a.value)) el.removeAttribute(a.name);
@@ -197,7 +198,7 @@ export async function renderNotebook(root) {
   await flush(); // clicou de novo na aba: grava a página antes de refazer a tela
   N.root = root;
   N.ready = false;
-  S.onLeave = flush;
+  S.onLeave = () => { leavePage(); return flush(); };
   clearInterval(N.listPoll);
   N.listPoll = setInterval(teamList, 10000);
   N.list = h("div", { class: "nb-list", role: "tree", "aria-label": "Pastas, cadernos e páginas" });
@@ -336,13 +337,13 @@ async function loadList() {
   document.dispatchEvent(new CustomEvent("track:nb-changed"));
 }
 // o que chega da equipe aparece na lista sem refazer a tela (só olha se há caderno da equipe ou para descobrir um novo)
-const sigOf = (books, pages) => JSON.stringify([books.map((b) => [b.id, b.name, b.pages, b.shared_id, b.folder_id, b.icon, b.color]),
-  pages?.filter((p) => books.find((b) => b.id === p.book_id)?.shared_id).map((p) => [p.id, p.title, p.parent_id, p.position, p.icon])]);
+const sigOf = (books, pages) => JSON.stringify([books.map((b) => [b.id, b.name, b.pages, b.shared_id, b.folder_id, b.icon, b.color, b.share_to]),
+  pages?.filter((p) => p.own_share || books.find((b) => b.id === p.book_id)?.shared_id).map((p) => [p.id, p.title, p.parent_id, p.position, p.icon, p.own_share])]);
 async function teamList() {
   if (S.view !== "notebook" || document.hidden || !N.list?.isConnected) return;
   const books = await fetch("/api/notebooks").then((r) => r.ok ? r.json() : null).catch(() => null);
   if (!books) return;
-  const team = books.some((b) => b.shared_id);
+  const team = books.some((b) => b.shared_id) || N.pages.some((p) => p.own_share);
   const pages = team ? await fetch("/api/notebook").then((r) => r.ok ? r.json() : null).catch(() => null) : null;
   if (team && !pages) return;
   if (sigOf(books, pages) !== sigOf(N.books, team ? N.pages : null)) await loadList();
@@ -462,7 +463,7 @@ function drawFolder() {
         h("small", { class: "muted" }, books.length ? n(books.length, "caderno", "cadernos") : "Nenhum caderno ainda")),
       h("button", { class: "icon-btn", title: "Opções da pasta", "aria-label": `Opções da pasta ${f.name}`, onclick: (e) => folderMenu(e.currentTarget, f) }, icon("dots", 16))),
     books.length ? h("div", { class: "nb-bps" }, books.map((b) => h("button", { class: "nb-bp", style: { "--d": "0" }, onclick: () => openBook(b.id) },
-      h("span", { "aria-hidden": "true" }, bookIcon(b, 18)), h("b", {}, b.name), b.shared_id ? TEAM_MARK() : null,
+      h("span", { "aria-hidden": "true" }, bookIcon(b, 18)), h("b", {}, b.name), b.shared_id ? TEAM_MARK(b) : null,
       h("small", { class: "muted" }, n(pagesOf(b.id).length, "página", "páginas"))))) : null,
     h("button", { class: "btn ghost nb-fnew", onclick: () => newBook(true, f.id) }, icon("plus", 14), "Novo caderno nesta pasta")));
 }
@@ -509,7 +510,12 @@ const FOLDER_SVG = (c) => `<svg viewBox="0 0 24 24" width="17" height="17" aria-
 const teamFirst = (fs) => [...fs.filter((f) => f.shared_id), ...fs.filter((f) => !f.shared_id)];
 const TEAM_SEP = () => h("div", { class: "nb-team-sep", role: "separator" });
 const sameGroup = (f) => N.folders.filter((x) => !x.shared_id === !f.shared_id);
-const TEAM_MARK = () => h("span", { class: "nb-team-mk", title: "Da equipe: todos veem e editam" }, "👥");
+const TEAM_MARK = (x) => {
+  const to = sharedWith(x);
+  return h("span", { class: "nb-team-mk", title: to.length ? `Só com ${names(to.map((p) => p.nick))}` : "Da equipe: todos veem e editam" }, to.length ? "👤" : "👥");
+};
+const sharedWith = (x) => { try { return JSON.parse(x?.share_to || "[]"); } catch { return []; } };
+const names = (l) => (l.length < 2 ? l.join("") : `${l.slice(0, -1).join(", ")} e ${l.at(-1)}`);
 // antes de compartilhar: o que vai para a equipe, item por item
 async function shareWhat(kind, x) {
   const stk = await loadStickies().catch(() => []);
@@ -534,6 +540,60 @@ async function shareWhat(kind, x) {
     const obs = new MutationObserver(() => { if (document.getElementById("modal").hidden) { obs.disconnect(); end(false); } });
     obs.observe(document.getElementById("modal"), { attributes: true });
   });
+}
+// caderno ou página: com todos da equipe ou só com quem eu escolher (⋯ › Compartilhar, ou a faixa da página)
+const shareHere = () => (N.page.own_share ? shareWith("notebook", N.pages.find((x) => x.id === N.page.id) || N.page) : shareWith("notebooks", bookOf(N.page.book_id)));
+async function shareWith(kind, x) {
+  const page = kind === "notebook", what = page ? "a página" : "o caderno", name = x.name || x.title || "Sem título";
+  if (page && !x.own_share && bookOf(x.book_id)?.shared_id) return shareWith("notebooks", bookOf(x.book_id));
+  if (!S.settings.team_id) {
+    modal("👥 Compartilhar", h("p", { style: { margin: 0 } }, "Você ainda não está numa equipe. Entre pela aba Ranking ou em Configurações › Equipe."), [["Entendi", null, "primary"]]);
+    return;
+  }
+  let people;
+  try { people = await api("GET", "/api/team/people"); } catch { return; }
+  const on = !!(page ? x.own_share : x.shared_id), now = sharedWith(x), mine = !x.share_owner || x.share_owner === S.settings.team_id;
+  if (on && !mine) {
+    modal(`👥 ${name}`, h("p", { style: { margin: 0 } }, `Dividiram ${what} com você${now.length > 1 ? ` e mais ${now.length - 1}` : ""}. Todos que participam veem e editam. Só quem compartilhou muda as pessoas.`), [
+      ["Fechar", null, "ghost"], ["Sair", () => { setTimeout(() => (page ? removePage(x) : removeBook(x)), 0); }, "danger"]]);
+    return;
+  }
+  let some = on ? now.length > 0 : true;
+  const picked = new Set(now.map((p) => p.id));
+  const box = h("div", { class: "nb-share" });
+  const n = page ? 0 : pagesOf(x.id).length;
+  const draw = () => box.replaceChildren(
+    seg([[true, "Só com algumas pessoas"], [false, "Com toda a equipe"]], some, (v) => { some = v; draw(); }, "Com quem"),
+    some ? (people.length ? h("div", { class: "sh-people", role: "group", "aria-label": "Pessoas" }, people.map((p) => {
+      const b = h("button", { type: "button", class: "rk-pchip" + (picked.has(p.id) ? " on" : ""), "aria-pressed": String(picked.has(p.id)), onclick: () => {
+        if (!picked.delete(p.id)) picked.add(p.id);
+        b.classList.toggle("on", picked.has(p.id)); b.setAttribute("aria-pressed", String(picked.has(p.id)));
+      } }, p.nick);
+      return b;
+    })) : h("p", { class: "muted" }, "Ainda não há colegas na sua equipe.")) : null,
+    h("p", { class: "muted nb-share-tip" }, (page ? "Vai só esta página, sem o resto do caderno e sem as subpáginas." : `${n === 1 ? "Vai 1 página" : `Vão ${n} páginas`}, e as que você criar aqui depois.`)
+      + " Quem participa vê e edita junto, e recebe um aviso."),
+    some ? h("p", { class: "muted nb-share-tip" }, "A pessoa precisa do Track 0.8.21 ou mais novo. O arquivo fica na pasta da área: não use para senha ou assunto sigiloso.") : null);
+  draw();
+  const send = async (body) => {
+    try { await api("POST", `/api/${kind}/${x.id}/team`, body); } catch { return false; }
+    await loadList();
+    if (N.page?.id && (page ? N.page.id === x.id : N.page.book_id === x.id)) {
+      if (page) { const p = N.pages.find((q) => q.id === x.id); Object.assign(N.page, { own_share: p?.own_share, share_to: p?.share_to, share_owner: p?.share_owner }); }
+      drawCrumb(); drawTeamBar();
+    }
+    return true;
+  };
+  modal(`👥 Compartilhar ${what} “${name.length > 40 ? name.slice(0, 40) + "…" : name}”`, box, [
+    on ? ["Parar de compartilhar", async () => {
+      if (await send({ on: false })) toast("Parou de compartilhar", "Continua com você. Para os outros, vai para Removidas.", { ms: 4000 });
+    }, "danger"] : null,
+    ["Cancelar", null, "ghost"],
+    [on ? "Salvar" : "Compartilhar", async () => {
+      if (some && !picked.size) { toast("Escolha pelo menos uma pessoa", null, { ms: 2500 }); return false; }
+      if (!await send({ on: true, to: some ? [...picked] : null })) return false;
+      toast(`👥 “${name}” compartilhad${page ? "a" : "o"}`, `Em alguns segundos aparece nas Anotações de ${some ? names(people.filter((p) => picked.has(p.id)).map((p) => p.nick)) : "todos da equipe"}.`, { kind: "good", ms: 4500 });
+    }, "primary"]].filter(Boolean));
 }
 async function shareTeam(kind, x, on) {
   if (on && !(await shareWhat(kind, x))) return;
@@ -567,7 +627,7 @@ function bookRow(b, count, open) {
     onclick: (e) => { if (on || e.target.closest(".nb-chev")) toggleNode(b.id); else openBook(b.id); }, ondblclick: () => renameBook(b) },
   h("span", { class: "nb-chev" + (open ? " open" : ""), "aria-hidden": "true", title: open ? "Recolher" : "Mostrar as páginas" }, "›"),
   h("span", { class: "nb-ic nb-bic", "aria-hidden": "true" }, bookIcon(b, 18)),
-  h("b", {}, b.name), b.shared_id ? TEAM_MARK() : null, h("small", { class: "muted" }, String(count)));
+  h("b", {}, b.name), b.shared_id ? TEAM_MARK(b) : null, h("small", { class: "muted" }, String(count)));
   const dots = h("button", { class: "nb-dots", title: "Opções do caderno", "aria-label": `Opções do caderno ${b.name}`,
     onclick: (e) => { e.stopPropagation(); bookMenu(e.currentTarget, b); } }, icon("dots", 15));
   const row = h("div", { class: "nb-book" + (on ? " on" : ""), role: "treeitem", "aria-expanded": String(open), "data-book": b.id, draggable: "true",
@@ -609,7 +669,7 @@ function pageRow(p, nkids = 0, open = true) {
         if (e.altKey && e.shiftKey && e.key === "ArrowLeft") { e.preventDefault(); outdentPage(p); }
       } },
     h("span", { class: "nb-ic", "aria-hidden": "true" }, p.icon || "📄"),
-    h("span", { class: "nb-it" }, h("b", {}, p.title || "Sem título", isHome(p.id) ? h("span", { class: "nb-home", title: "Página principal (abre ao entrar)" }, " 🏠") : null), h("small", {}, edited(p.updated_at)))),
+    h("span", { class: "nb-it" }, h("b", {}, p.title || "Sem título", isHome(p.id) ? h("span", { class: "nb-home", title: "Página principal (abre ao entrar)" }, " 🏠") : null, p.own_share ? TEAM_MARK(p) : null), h("small", {}, edited(p.updated_at)))),
     dots);
   el.addEventListener("contextmenu", (e) => { e.preventDefault(); pageMenu(dots, p); });
   el.addEventListener("dragstart", (e) => { e.stopPropagation(); e.dataTransfer.setData("text/nbpage", String(p.id)); el.classList.add("drag"); });
@@ -821,6 +881,7 @@ function pageMenu(anchor, p) {
       menuBtn("copy", "Duplicar", () => { close(); duplicate(p.id); }),
       menuBtn("⭐", isFav(p.id) ? "Tirar das favoritas" : "Favoritar", () => { close(); toggleFav(p.id); }),
       menuBtn("🔗", "Copiar link da página", () => { close(); copyPageLink(p); }),
+      menuBtn("👥", p.own_share ? "Compartilhada com…" : "Compartilhar…", () => { close(); shareWith("notebook", p); }),
       menuBtn("📋", "Salvar como modelo…", () => { close(); saveTemplate(p); }),
       menuBtn("🕘", "Versões anteriores…", () => { close(); openVersions(p); }),
       isHome(p.id)
@@ -871,8 +932,7 @@ function bookMenu(anchor, b) {
       i > 0 ? menuBtn("↑", "Subir", () => { close(); shiftBook(b, -1); }) : null,
       i < N.books.length - 1 ? menuBtn("↓", "Descer", () => { close(); shiftBook(b, 1); }) : null,
       h("hr"),
-      b.shared_id ? menuBtn("👥", "Parar de compartilhar", () => { close(); shareTeam("notebooks", b, false); })
-        : menuBtn("👥", "Compartilhar com a equipe", () => { close(); shareTeam("notebooks", b, true); }),
+      menuBtn("👥", b.shared_id ? "Compartilhado com…" : "Compartilhar…", () => { close(); shareWith("notebooks", b); }),
       menuBtn("download", "Exportar o caderno…", () => { close(); exportBook(b); }),
       h("hr"),
       menuBtn("trash", "Remover caderno", () => { close(); removeBook(b); }, "danger")].filter(Boolean));
@@ -1210,7 +1270,8 @@ function drawPage(focusTitle) {
   const iconBtn = N.iconBtn = h("button", { class: "nb-icon-btn", title: "Trocar o ícone", "aria-label": "Trocar o ícone da página",
     onclick: (e) => popover(e.currentTarget, (close) => h("div", { class: "nb-emojis" }, ICONS.map((ic) =>
       h("button", { onclick: () => { close(); setMeta({ icon: ic }); iconBtn.textContent = ic; } }, ic)))) }, p.icon || "📄");
-  N.status = h("span", { class: "nb-status muted", "aria-live": "polite" }, "Salvo");
+  N.status = h("span", { class: "nb-status muted" });
+  N.saveBtn = h("button", { type: "button", class: "btn small ghost nb-save", title: "Salvar agora (Ctrl+S). O Track também salva sozinho enquanto você escreve.", onclick: () => saveClick() }, "💾 Salvar");
   const paper = seg(PAPERS, p.paper, (v) => { setMeta({ paper: v }); sheet.dataset.paper = v; }, "Folha");
   const more = h("button", { class: "icon-btn", title: "Mais (renomear, mover, exportar…)", "aria-label": "Mais ações da página",
     onclick: (e) => pageMenu(e.currentTarget, N.pages.find((x) => x.id === p.id) || p) }, icon("dots", 16));
@@ -1222,14 +1283,15 @@ function drawPage(focusTitle) {
   N.ed.innerHTML = clean(p.content) || "<p><br></p>";
   linkAll(false);
   applyFolds(); fixPageLinks();
-  const sheet = h("div", { class: "nb-sheet", "data-paper": p.paper }, N.ed);
+  const sheet = h("div", { class: "nb-sheet", "data-paper": p.paper }, N.ed, N.live = h("div", { class: "nb-live", "aria-hidden": "true" }));
   N.tools = toolbar();
   N.team = h("div", { class: "nb-team", hidden: true, role: "status" });
   N.main.replaceChildren(
-    h("div", { class: "nb-head" }, iconBtn, h("div", { class: "nb-tt" }, N.crumb, title), N.status, paper, N.focusBtn, more),
+    h("div", { class: "nb-head" }, iconBtn, h("div", { class: "nb-tt" }, N.crumb, title), N.status, N.saveBtn, paper, N.focusBtn, more),
     N.team,
     N.tools,
     h("div", { class: "nb-scroll" }, sheet));
+  showSaved();
   drawCrumb();
   drawTeamBar();
   syncFocusBtn();
@@ -1264,56 +1326,126 @@ function drawCrumb() {
     ...ups.flatMap((p) => [sep(), h("button", { class: "nb-crumb-p", onclick: () => openPage(p.id) }, p.title || "Sem título")]));
 }
 
-// faixa da página da equipe: quem mexeu por último, quem está editando e Notificar. Olha a cada 5 s;
-// chegou versão nova e não estou escrevendo = troca o texto na hora
+// faixa da página da equipe: quem mexeu por último, quem está nela e Notificar. Olha a cada 1 s (só o
+// servidor daqui; a rede é com a linha "ao vivo"); chegou versão nova e não estou escrevendo = troca o texto na hora
 function drawTeamBar() {
   clearInterval(N.teamPoll);
+  N.teamLook = null; paintPeers([]);
   if (!N.team) return;
-  const shared = !N.page?.inbox && bookOf(N.page?.book_id)?.shared_id;
+  const shared = teamPage();
+  N.teamWith = null;
   N.team.hidden = !shared;
   if (!shared) return;
   const pid = N.page.id;
   const paint = (i) => {
     if (N.page?.id !== pid || !N.team) return;
-    const when = i.at ? fmtFull(i.at.slice(0, 10)) + " às " + i.at.slice(11, 16) : "";
     N.team.replaceChildren(...[
-      h("span", {}, "👥 Da equipe"),
-      i.by ? h("span", { class: "muted" }, `· Última alteração: ${i.by}${when ? ", " + when : ""}`) : h("span", { class: "muted" }, "· Todos veem e editam"),
-      i.editing?.length ? h("span", { class: "nb-team-ed" }, `✏️ ${i.editing.join(", ")} ${i.editing.length > 1 ? "estão" : "está"} editando`) : null,
+      h("button", { class: "nb-team-who", title: "Ver ou mudar com quem está compartilhada", onclick: () => shareHere() }, i.with?.length ? `👥 Com ${names(i.with)}` : "👥 Da equipe"),
+      i.by ? h("span", { class: "nb-by", title: "Quem mudou esta página por último, e quando" }, "Última alteração: ", h("b", {}, i.by === S.settings.team_nick ? "você" : i.by), i.at ? `, ${savedAt(i.at)}` : "") : h("span", { class: "muted" }, "· Todos veem e editam"),
+      ...(i.here || []).map((x) => h("button", { class: "nb-peer", style: { "--pc": peerColor(x.id) }, title: `${x.nick} está nesta página. Clique para ir até lá.`, onclick: () => goPeer(x.id) }, x.nick)),
+      i.editing?.some((n) => !i.here?.some((x) => x.nick === n)) ? h("span", { class: "nb-team-ed" }, `✏️ ${i.editing.filter((n) => !i.here?.some((x) => x.nick === n)).join(", ")} mexeu agora há pouco`) : null,
       syncChip(i, pid),
       h("button", { class: "btn small ghost", title: "Avisar a equipe que esta página mudou", onclick: () => notifyTeam(pid) }, "🔔 Notificar")].filter(Boolean));
   };
+  let last = "", asking = false;
   const look = async () => {
     if (N.page?.id !== pid) return clearInterval(N.teamPoll);
-    if (S.view !== "notebook" || document.hidden) return;
+    if (S.view !== "notebook" || document.hidden || asking) return;
     let i;
-    try { i = await fetch(`/api/notebook/${pid}/team`).then((r) => r.ok ? r.json() : null); } catch { return; }
-    if (!i?.shared) return;
-    paint(i);
-    // chegou outra versão da pasta (pela assinatura: o número da versão sozinho falhava)
-    const fresh = i.sum ? i.sum !== (N.page.shared_sum || "") : i.rev > (N.page.shared_rev || 0);
-    if (fresh && !N.dirty && !N.titleTimer && N.page?.id === pid) {
+    asking = true;
+    const spot = document.hasFocus() ? mySpot() : N.spot; // sem o foco, fico onde estava
+    N.spot = spot;
+    try { i = await fetch(`/api/notebook/${pid}/team${spot ? "?spot=" + encodeURIComponent(JSON.stringify(spot)) : ""}`).then((r) => r.ok ? r.json() : null); } catch { return; } finally { asking = false; }
+    if (!i?.shared || N.page?.id !== pid) return;
+    // só redesenha a faixa se algo dela mudou (a cada segundo tiraria o foco do botão)
+    const key = JSON.stringify([i.by, i.at, i.with, i.editing, i.sent, N.dirty, i.sync?.late, i.sync?.error, (i.here || []).map((x) => x.id)]);
+    if (key !== last) { last = key; paint(i); }
+    N.teamWith = i.with?.length ? i.with : null;
+    // o texto gravado não é o que está na tela: chegou algo da equipe (a minha gravação não conta como novidade)
+    const busy = () => N.page?.id !== pid || N.dirty || N.saving || N.titleTimer || held();
+    if ((i.csig !== N.page.csig || i.sum !== N.page.shared_sum) && !busy()) {
       const p = await api("GET", `/api/notebook/${pid}`).catch(() => null);
-      if (!p || N.page?.id !== pid || N.dirty) return;
+      if (!p || busy()) return; // comecei a escrever enquanto buscava: fica para a próxima
       const was = N.page.content;
       N.page.shared_rev = p.shared_rev;
-      N.page.shared_sum = p.shared_sum;
-      if (p.content !== was) {
-        const sc = N.main.querySelector(".nb-scroll")?.scrollTop;
-        N.page.content = p.content;
-        N.ed.innerHTML = clean(p.content) || "<p><br></p>";
-        linkAll(false);
-        applyFolds(); fixPageLinks();
-        if (sc != null) N.main.querySelector(".nb-scroll").scrollTop = sc;
-      }
+      N.page.shared_sum = i.sum;
+      N.page.csig = p.csig;
+      N.page.updated_at = p.updated_at;
+      if (!N.dirty) showSaved();
+      if (p.content !== was) { N.page.content = p.content; swapIn(p.content); }
       if (p.title !== N.page.title && document.activeElement !== N.titleIn) { N.page.title = p.title; N.titleIn.value = p.title; }
     }
+    paintPeers(i.here || []);
   };
   paint({ by: N.page.shared_by, at: N.page.shared_at });
   N.teamLook = look;
   look();
-  N.teamPoll = setInterval(look, 5000);
+  N.teamPoll = setInterval(look, 1000);
 }
+// ---- escrever juntos: o cursor de cada pessoa. Vai só a posição (dia, linha, letra), nunca o texto
+const PEER = ["#e8590c", "#0ca678", "#d6336c", "#1c7ed6", "#9c36b5", "#c08a00", "#0b8793"];
+const hashOf = (s) => { let n = 7; for (let i = 0; i < s.length; i++) n = (n * 31 + s.charCodeAt(i)) % 999983; return n; };
+const peerColor = (id) => PEER[hashOf(String(id)) % PEER.length];
+const LINES = "p, div, li, h1, h2, h3, h4, blockquote, pre, td, th";
+/** Linhas de texto da página, na ordem (só a de dentro: a célula com linhas dentro não conta). */
+const linesOf = (root) => [...root.querySelectorAll(LINES)].filter((x) => !x.querySelector(LINES));
+function mySpot() {
+  const s = getSelection();
+  if (!s.rangeCount || !N.ed?.contains(s.focusNode)) return null;
+  const el = s.focusNode.nodeType === 1 ? s.focusNode : s.focusNode.parentElement;
+  const line = el.closest(LINES), day = el.closest("td[data-date]");
+  if (!line || !N.ed.contains(line)) return null;
+  const all = linesOf(day || N.ed), r = document.createRange();
+  r.selectNodeContents(line);
+  try { r.setEnd(s.focusNode, s.focusOffset); } catch { return null; }
+  return { i: Math.max(0, all.indexOf(line)), h: hashOf(line.textContent), o: r.toString().length, ...(day ? { d: day.dataset.date } : {}) };
+}
+/** A linha onde a pessoa está: a de mesmo texto mais perto; se o texto ainda não chegou, a de mesmo número. */
+function spotRect(x) {
+  const day = x.d && N.ed.querySelector(`td[data-date="${CSS.escape(x.d)}"]`);
+  if (x.d && !day) return null;
+  const all = linesOf(day || N.ed);
+  let k = -1;
+  all.forEach((e, i) => { if ((k < 0 || Math.abs(i - x.i) < Math.abs(k - x.i)) && hashOf(e.textContent) === x.h) k = i; });
+  const line = all[k < 0 ? Math.min(x.i || 0, all.length - 1) : k] || day;
+  if (!line) return null;
+  let left = x.o || 0, at = null;
+  const w = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) { at = n; if (left <= n.length) break; left -= n.length; }
+  let c = null;
+  if (at) { const r = document.createRange(); r.setStart(at, Math.min(left, at.length)); r.collapse(true); c = r.getClientRects()[0]; }
+  if (!c) { const b = line.getBoundingClientRect(), st = getComputedStyle(line); c = { left: b.left + parseFloat(st.paddingLeft), top: b.top + parseFloat(st.paddingTop), height: Math.min(20, b.height) }; }
+  return { c, cell: line.closest("td, th") };
+}
+function paintPeers(list) {
+  N.peers = list;
+  if (!N.live?.isConnected) return;
+  const seen = new Set();
+  if (list.length) {
+    const o = N.live.getBoundingClientRect();
+    for (const x of list) {
+      const r = x.spot && spotRect(x.spot);
+      if (!r) continue;
+      seen.add(x.id);
+      let el = [...N.live.children].find((e) => e.dataset.p === x.id);
+      if (!el) N.live.append(el = h("div", { class: "nb-cur", "data-p": x.id, style: { "--pc": peerColor(x.id) } }, h("i"), h("b", {}, x.nick), h("u")));
+      const [bar, , box] = el.children, left = r.c.left - o.left, top = r.c.top - o.top;
+      el.style.transform = `translate(${left}px, ${top}px)`;
+      bar.style.height = `${r.c.height}px`;
+      const b = r.cell?.getBoundingClientRect();
+      box.hidden = !b;
+      if (b) Object.assign(box.style, { left: `${b.left - r.c.left}px`, top: `${b.top - r.c.top}px`, width: `${b.width}px`, height: `${b.height}px` });
+    }
+  }
+  for (const e of [...N.live.children]) if (!seen.has(e.dataset.p)) e.remove();
+}
+function goPeer(id) {
+  const x = N.peers?.find((p) => p.id === id), r = x?.spot && spotRect(x.spot), sc = N.main.querySelector(".nb-scroll");
+  if (r && sc) sc.scrollBy({ top: r.c.top - sc.getBoundingClientRect().top - sc.clientHeight / 2, behavior: "smooth" });
+}
+addEventListener("resize", () => { if (N.peers?.length) paintPeers(N.peers); });
+// o meu cursor andou: conta logo, sem esperar a próxima olhada (só se tem alguém junto)
+document.addEventListener("selectionchange", () => { if (N.teamLook && N.peers?.length && !N.spotT) N.spotT = setTimeout(() => { N.spotT = null; N.teamLook?.(); }, 300); });
 // igual à pasta? (cada Track lê e grava sozinho; aqui só mostra e deixa forçar)
 function syncChip(i, pid) {
   if (!i.sync) return null;
@@ -1356,25 +1488,78 @@ function saveTitle(v) {
   N.titleTimer = setTimeout(() => { N.titleTimer = null; api("PATCH", `/api/notebook/${pid}`, { title: v }).catch(() => {}); }, 500);
 }
 
+const savedAt = (ts) => ts ? `${ts.slice(0, 10) === todayISO() ? "hoje" : fmtFull(ts)} às ${ts.slice(11, 16)}` : "";
+/** Quando foi salvo. Na página da equipe, a faixa diz também por quem. */
+function showSaved(now) {
+  if (!N.status || !N.page) return;
+  N.status.classList.remove("bad");
+  N.status.classList.toggle("ok", !!now);
+  N.status.textContent = now || (N.page.updated_at ? `✓ Salvo ${savedAt(N.page.updated_at)}` : "");
+}
+/** Botão Salvar e Ctrl+S: grava já e, na página da equipe, espera chegar à pasta para dizer. */
+async function saveClick() {
+  const p = N.page, b = N.saveBtn;
+  if (!p || !b || b.disabled) return;
+  b.disabled = true;
+  try {
+    clearTimeout(N.titleTimer);
+    if (N.titleTimer) { N.titleTimer = null; await api("PATCH", `/api/notebook/${p.id}`, { title: p.title }); }
+    await save();
+    if (N.dirty) return; // não gravou: o aviso já apareceu
+    p.updated_at ||= new Date().toISOString();
+    let say = `✓ Salvo agora, às ${fmtClock()}`;
+    if (N.teamLook) {
+      N.status.textContent = "Enviando para a equipe…";
+      let i = null;
+      for (let n = 0; n < 20 && N.page === p && !i?.sent && !i?.sync?.late; n++) {
+        i = await fetch(`/api/notebook/${p.id}/team`).then((r) => r.ok ? r.json() : null).catch(() => null);
+        if (!i?.sent) await new Promise((r) => setTimeout(r, 250));
+      }
+      say = i?.sent ? `✓ Salvo para a equipe, às ${fmtClock()}` : "✓ Salvo aqui. Vai para a equipe quando a pasta responder";
+    }
+    if (N.page !== p) return;
+    showSaved(say);
+    clearTimeout(N.savedT);
+    N.savedT = setTimeout(() => { if (N.page === p && !N.dirty) showSaved(); }, 5000);
+  } catch (e) { toast("A página não foi salva", e.message, { kind: "bad" }); } finally { b.disabled = false; }
+}
+const fmtClock = () => { const d = new Date(); return [d.getHours(), d.getMinutes(), d.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":"); };
+S.saveNote = () => { if (S.view !== "notebook" || N.view !== "page" || !N.page) return false; saveClick(); return true; };
+
 function changed() {
   if (!N.page) return;
   N.dirty = true;
   N.status.textContent = "Salvando…";
-  N.status.classList.remove("bad");
+  N.status.classList.remove("bad", "ok");
   clearTimeout(N.timer);
-  N.timer = setTimeout(save, 700);
+  if (N.peers?.length) paintPeers(N.peers); // a linha andou: os cursores acompanham
+  // da equipe: grava também no meio da escrita, para os outros verem (página pesada, com menos frequência)
+  const live = !!N.teamLook, big = (N.page.content || "").length > 300000;
+  N.since ||= Date.now();
+  N.timer = setTimeout(() => (N.composing ? changed() : save()), live ? Math.max(0, Math.min(big ? 700 : 350, N.since + (big ? 5000 : 1000) - Date.now())) : 700);
 }
 async function save() {
   clearTimeout(N.timer);
+  while (N.saving) await N.saving; // uma gravação por vez
   if (!N.dirty || !N.page || !N.ed) return;
-  N.dirty = false;
-  const pid = N.page.id, content = N.ed.innerHTML;
+  N.saving = saveNow();
+  try { await N.saving; } finally { N.saving = null; }
+}
+// `was` diz qual texto eu tinha aberto: se nesse meio-tempo chegou algo da equipe, o servidor junta os dois
+async function saveNow() {
+  N.dirty = false; N.since = 0;
+  const p = N.page, pid = p.id, content = N.ed.innerHTML;
   try {
-    const r = await api("PATCH", `/api/notebook/${pid}`, { content });
+    const body = { content, was: p.csig || "" };
+    let r = await api("PATCH", `/api/notebook/${pid}`, body);
+    if (r.stale) r = await api("PATCH", `/api/notebook/${pid}`, { ...body, base: p.content });
     if (r.reward) gameToasts(r.reward);
     const item = N.pages.find((x) => x.id === pid);
     if (item) { item.updated_at = r.updated_at; item.head = content.slice(0, 4000); }
-    if (N.page?.id === pid) { N.page.content = content; N.status.textContent = "Salvo"; }
+    if (r.merged && N.page === p && !N.dirty && !held()) { p.content = r.content; p.csig = r.csig; swapIn(r.content); }
+    else { p.content = content; p.csig = r.merged ? "" : r.csig; } // sem trocar agora: a próxima volta junta de novo
+    p.updated_at = r.updated_at;
+    if (N.page?.id === pid && !N.dirty) showSaved();
     const small = N.list?.querySelector(`[data-id="${pid}"] small`);
     if (small) small.textContent = edited(r.updated_at);
   } catch (e) {
@@ -1382,6 +1567,74 @@ async function save() {
     if (N.page?.id === pid) { N.status.textContent = "Não salvou"; N.status.classList.add("bad"); }
     toast("A página não foi salva", e.message, { kind: "bad" });
   }
+}
+// escolhendo para quem vai (ou com outra janela aberta): o texto da página não pode ser trocado por baixo
+const held = () => !!N.hold || !!N.composing || !document.getElementById("modal").hidden;
+/** Põe o texto que chegou mexendo só no que mudou: o cursor e a rolagem ficam onde estavam. */
+function swapIn(html) {
+  const next = h("div");
+  next.innerHTML = clean(html) || "<p><br></p>";
+  const s = getSelection(), inside = s.rangeCount && N.ed.contains(s.anchorNode) && N.ed.contains(s.focusNode);
+  const at = inside ? { n: s.anchorNode, o: s.anchorOffset } : null, to = inside && !s.isCollapsed ? { n: s.focusNode, o: s.focusOffset } : null;
+  const day = at && caretEl()?.closest("td[data-date]")?.dataset.date;
+  const sc = N.main.querySelector(".nb-scroll"), top = sc?.scrollTop;
+  morph(N.ed, next, [at, to].filter(Boolean));
+  const spot = (x) => [x.n, Math.min(x.o, x.n.nodeType === 3 ? x.n.length : x.n.childNodes.length)];
+  linkAll(false);
+  applyFolds(); fixPageLinks();
+  if (at) {
+    if (N.ed.contains(at.n)) {
+      const [n, o] = spot(at);
+      if (to && N.ed.contains(to.n)) { const [m, q] = spot(to); if (s.anchorNode !== n || s.anchorOffset !== o || s.focusNode !== m || s.focusOffset !== q) s.setBaseAndExtent(n, o, m, q); }
+      else if (s.anchorNode !== n || s.anchorOffset !== o || !s.isCollapsed) s.collapse(n, o);
+    }
+    else { const td = day && N.ed.querySelector(`td[data-date="${day}"]`); if (td) { s.selectAllChildren(td); s.collapseToEnd(); } }
+  }
+  if (sc) sc.scrollTop = top;
+  if (N.peers?.length) paintPeers(N.peers);
+}
+/** Onde o cursor fica depois que o texto da mesma linha mudou: alguém escreveu antes dele = anda junto. */
+function moved(a, b, o) {
+  let i = 0, j = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+  if (o >= a.length - j) return o + b.length - a.length; // o fim é igual: vale a distância até ele
+  if (o <= i) return o;
+  // mudou dos dois lados: procura o mesmo pedaço antes do cursor, o mais perto de onde ele estava
+  for (let k = Math.min(12, o); k > 1; k--) {
+    const bit = a.slice(o - k, o);
+    let best = -1;
+    for (let x = b.indexOf(bit); x >= 0; x = b.indexOf(bit, x + 1)) if (best < 0 || Math.abs(x + k - o) < Math.abs(best - o)) best = x + k;
+    if (best >= 0) return best;
+  }
+  return Math.min(o, b.length);
+}
+function morph(cur, next, marks = []) {
+  const a = [...cur.childNodes], b = [...next.childNodes];
+  let i = 0, ea = a.length, eb = b.length;
+  while (i < ea && i < eb && a[i].isEqualNode(b[i])) i++;
+  while (ea > i && eb > i && a[ea - 1].isEqualNode(b[eb - 1])) { ea--; eb--; }
+  const same = ea - i === eb - i;
+  const stay = a[ea] || null; // o primeiro do fim que não muda
+  for (let k = i; k < Math.max(ea, eb); k++) {
+    const x = k < ea ? a[k] : null, y = k < eb ? b[k] : null;
+    if (x && y && same && x.nodeName === y.nodeName && !/^(FIGURE|IMG|svg)$/.test(x.nodeName)) {
+      if (x.nodeType !== 1) {
+        if (x.data !== y.data) { for (const m of marks) if (m.n === x) m.o = moved(x.data, y.data, m.o); x.data = y.data; }
+        continue;
+      }
+      for (const at of [...x.attributes]) if (!y.hasAttribute(at.name)) x.removeAttribute(at.name);
+      for (const at of y.attributes) if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
+      morph(x, y, marks);
+    } else {
+      x?.remove();
+      if (y) cur.insertBefore(y, x && same ? a[k + 1] || null : stay);
+    }
+  }
+}
+/** Saí da página: o meu cursor some da tela dos outros. */
+function leavePage() {
+  if (N.teamLook && N.page) fetch(`/api/notebook/${N.page.id}/team?leave=true`, { keepalive: true }).catch(() => {});
 }
 // sair da página/aba: grava o que falta
 async function flush() {
@@ -1396,8 +1649,9 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) { sav
 addEventListener("pagehide", () => {
   if (!N.dirty || !N.page || !N.ed) return;
   N.dirty = false;
+  const content = N.ed.innerHTML, full = JSON.stringify({ content, was: N.page.csig || "", base: N.page.content });
   fetch(`/api/notebook/${N.page.id}`, { method: "PATCH", keepalive: true, headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ content: N.ed.innerHTML }) }).catch(() => {});
+    body: full.length < 60000 ? full : JSON.stringify({ content }) }).catch(() => {}); // keepalive só leva 64 KB
 });
 
 async function duplicate(id = N.page?.id) {
@@ -1465,6 +1719,10 @@ function wireEditor() {
       if (s.rangeCount && N.ed.contains(s.anchorNode)) { N.range = s.getRangeAt(0).cloneRange(); sync(); }
     });
   }
+  // acento (´ + a): enquanto a letra não fecha, não grava nem troca o texto
+  N.composing = false;
+  ed.addEventListener("compositionstart", () => { N.composing = true; });
+  ed.addEventListener("compositionend", () => { N.composing = false; });
   ed.addEventListener("input", (e) => {
     if (!ed.firstChild) ed.innerHTML = "<p><br></p>";
     oneLinkEach();
@@ -1827,9 +2085,13 @@ function editDrawing(fig) {
 // ligado a ela (data-task): o ✎ no fim (ou Ctrl+clique, ou "Virar tarefa" de novo) abre para editar.
 async function toTask() {
   restore();
+  const sel = getSelection();
   const linked = caretEl()?.closest("[data-task]");
   if (linked && N.ed.contains(linked)) { openLinked(linked); return; }
-  const sel = getSelection();
+  if (!sel.isCollapsed && N.ed.contains(sel.anchorNode)) { // vários dias selecionados: uma tarefa por linha
+    const r = sel.getRangeAt(0).cloneRange();
+    if ([...N.ed.querySelectorAll(".nb-cal td[data-date]")].filter((x) => r.intersectsNode(x) && !/^\s*$/.test(textIn(r, x))).length > 1) { sendPlan(r); return; }
+  }
   const range = sel.rangeCount && !sel.isCollapsed && N.ed.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
   const from = range ? (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement) : caretEl();
   let block = blockOf(from);
@@ -1850,22 +2112,96 @@ async function toTask() {
   const lines = text.split(/\n+/).map((x) => x.trim()).filter(Boolean);
   const rest = [lines[0].slice(200), ...lines.slice(1)].filter(Boolean).join("\n");
   const col = S.columns.find((c) => c.kind === "normal") || S.columns[0];
-  let t;
+  const sent = from?.closest(".nb-sent[data-to]"); // esta linha já foi para alguém
+  let t = null, w = null;
+  {
+    const hint = from && [...(block || from).querySelectorAll(".nb-at[data-person]")].map((x) => x.dataset.person);
+    w = await askWho({ title: lines[0].slice(0, 200), day, hint, was: sent?.dataset.to });
+    if (!w || !N.ed || (block && !N.ed.contains(block))) return;
+  }
+  N.hold = true;
   try {
-    t = await api("POST", "/api/tasks", { title: lines[0].slice(0, 200), notes: rest, column_id: col.id, position: "top",
-      agenda: S.agendaFilter === "area" ? "area" : "me", ...(day ? { due_date: day } : {}) });
-  } catch { return; } // o api() já avisou
-  linkTo(t.id, head ? null : range, block);
+    if (w.me) {
+      t = await api("POST", "/api/tasks", { title: w.title, notes: rest, column_id: col.id, position: "top",
+        agenda: S.agendaFilter === "area" ? "area" : "me", ...(w.day ? { due_date: w.day } : {}) });
+      if (w.to.length) await api("POST", `/api/tasks/${t.id}/share`, { to: w.to.map((p) => p.id), notes: true });
+    } else {
+      for (const p of w.to) {
+        await api("POST", "/api/team/suggest", { to: p.id, title: w.title, notes: rest, due_date: w.day || null, agenda: "me" });
+        w.gone = [...(w.gone || []), p.nick];
+      }
+    }
+  } catch { // o api() já avisou; o que foi antes do erro fica marcado
+    if (!t && !w.gone) return;
+  } finally { N.hold = false; }
+  const to = w.me ? w.to.map((p) => p.nick) : w.gone || [];
+  if (sent && !t) sent.dataset.to = [...new Set([...sent.dataset.to.split(", "), ...to])].join(", ");
+  else linkTo(t?.id, head ? null : range, block, to.join(", "));
   changed(); await save();
   await S.actions.refresh(true);
+  if (to.length) {
+    toast(`📨 Enviada para ${names(to)}`, `${to.length > 1 ? "Cada pessoa recebe" : `${to[0]} recebe`} um aviso e responde no próprio Quadro.${t ? " A tarefa também está no seu, e mostra quem já concluiu." : " No seu Quadro não aparece."}`,
+      { kind: "ok", ms: 5500, ...(t ? { actions: [["Abrir a tarefa", () => S.actions.openTask(t.id), true]] } : {}) });
+    return;
+  }
   S.actions.openTask(t.id, { fresh: true, onDiscard: () => { unlink(t.id); toast("Tarefa descartada", "O texto continua na página.", { ms: 2200 }); } });
+}
+const textIn = (r, el) => {
+  const x = document.createRange(); x.selectNodeContents(el);
+  if (r.compareBoundaryPoints(Range.START_TO_START, x) > 0) x.setStart(r.startContainer, r.startOffset);
+  if (r.compareBoundaryPoints(Range.END_TO_END, x) < 0) x.setEnd(r.endContainer, r.endOffset);
+  return x.toString();
+};
+/** Para quem é a tarefa? {title, day, me, to: [{id, nick}]} ou null se desistiu. Sem equipe, é minha e pronto. */
+async function askWho({ title, day, hint, was }) {
+  const mine = { title, day, me: true, to: [] };
+  if (!S.teamOn || !(teamPage() || day)) return mine;
+  let people = [];
+  try { people = await api("GET", "/api/team/people"); } catch { return null; }
+  if (!people.length) return mine;
+  const at = people.filter((p) => hint?.includes(p.id));
+  const picked = new Set(at.length ? at.map((p) => p.id) : teamPage() ? [] : ["me"]); // página da equipe: escolher é de propósito
+  const name = h("input", { type: "text", class: "nb-who-t", value: at.reduce((x, p) => x.split(`@${p.nick}`).join(""), title).replace(/\s+/g, " ").trim() || title, maxlength: "200", "aria-label": "Tarefa" });
+  let due = day;
+  const field = dateField({ value: day, label: "Prazo", onChange: (v) => { due = v; } });
+  const tip = h("p", { class: "muted nb-share-tip", "aria-live": "polite" });
+  const say = () => {
+    const to = people.filter((p) => picked.has(p.id)).map((p) => p.nick), me = picked.has("me");
+    tip.textContent = !to.length ? (me ? "Fica só no seu Quadro." : "Escolha uma ou mais pessoas. Pode ser você.")
+      : me ? `Fica no seu Quadro e vai para ${names(to)}. Você acompanha quem já concluiu.`
+        : `Vai só para ${names(to)}, com aviso, para aceitar. Não aparece no seu Quadro.`;
+  };
+  const chip = (id, label) => {
+    const b = h("button", { type: "button", class: "rk-pchip" + (picked.has(id) ? " on" : ""), "aria-pressed": String(picked.has(id)), onclick: () => {
+      if (!picked.delete(id)) picked.add(id);
+      b.classList.toggle("on", picked.has(id)); b.setAttribute("aria-pressed", String(picked.has(id))); say();
+    } }, label);
+    return b;
+  };
+  say();
+  return new Promise((resolve) => {
+    modal("✅ Virar tarefa", h("div", { class: "nb-who" },
+      was ? h("p", { class: "muted nb-share-tip" }, `Esta linha já foi para ${was}.`) : null,
+      name, h("div", { class: "nb-who-d" }, h("small", { class: "muted" }, "Prazo"), field),
+      h("small", { class: "muted" }, "Para quem"),
+      h("div", { class: "sh-people", role: "group", "aria-label": "Para quem" }, chip("me", "Eu"), people.map((p) => chip(p.id, p.nick))), tip), [
+      ["Cancelar", () => resolve(null), "ghost"],
+      ["Criar", () => {
+        field.commit?.();
+        if (!name.value.trim()) { name.focus(); return false; }
+        if (!picked.size) { toast("Escolha para quem é", null, { ms: 2200 }); return false; }
+        resolve({ title: name.value.trim(), day: due, me: picked.has("me"), to: people.filter((p) => picked.has(p.id)) });
+      }, "primary"]], () => resolve(null));
+  });
 }
 const SUB = /^(UL|OL|TABLE|P|DIV|H[1-4]|BLOCKQUOTE|PRE|LI|FIGURE)$/;
 const ownNodes = (block) => [...(block?.childNodes || [])].filter((n) => !(n.nodeType === 1 && SUB.test(n.tagName)));
 const lineText = (block) => ownNodes(block).map((n) => n.textContent).join("").replace(/\s+/g, " ").trim();
-function linkTo(id, range, block) {
+function linkTo(id, range, block, to = "") {
   const span = document.createElement("span");
-  span.dataset.task = id;
+  if (id) span.dataset.task = id;
+  if (id && teamPage()) span.dataset.owner = S.settings.team_id || "";
+  if (to) { span.className = "nb-sent"; span.dataset.to = to; }
   if (range && !range.cloneContents().querySelector("p, div, li, ul, ol, table, td, h1, h2, h3, h4, blockquote, pre, figure, [data-task]")) {
     span.append(range.extractContents());
     range.insertNode(span);
@@ -1878,7 +2214,7 @@ function linkTo(id, range, block) {
 }
 function unwrapLink(el) {
   if (el.tagName === "SPAN" && !el.getAttribute("style")) el.replaceWith(...el.childNodes);
-  else { el.removeAttribute("data-task"); el.classList.remove("nb-sent"); }
+  else { el.removeAttribute("data-task"); el.removeAttribute("data-to"); el.classList.remove("nb-sent"); }
 }
 function unlink(id) {
   N.ed?.querySelectorAll(`[data-task="${id}"]`).forEach(unwrapLink);
@@ -2098,7 +2434,7 @@ function toolbar() {
   const planBar = grp(
     ...PLAN.map(([l, c]) => tb(null, h("span", { class: "nb-plan-chip", style: { "--c": c } }, l), `Destacar a linha como ${l}`, () => planMark(c))),
     tb(null, "Sem cor", "Tirar o destaque da linha", () => planMark("")),
-    tb(null, h("span", {}, "📤 Enviar para o Calendário"), "Criar as tarefas escritas nos dias, no Calendário do Track", sendPlan, "nb-send"));
+    tb(null, h("span", {}, "📤 Enviar para o Calendário"), "Criar as tarefas escritas nos dias, para você ou para quem você escolher", () => sendPlan(), "nb-send"));
   planBar.classList.add("nb-planbar");
   TB.planBar = planBar;
   const bar = h("div", { class: "nb-tools", role: "toolbar", "aria-label": "Formatação" },
@@ -2244,8 +2580,38 @@ function cellColors(anchor) {
   });
 }
 // botão direito numa célula = menu da tabela
+let selBtn = null;
+function selTip() {
+  const s = getSelection(), ok = S.view === "notebook" && N.ed?.isConnected && s.rangeCount && !s.isCollapsed && N.ed.contains(s.anchorNode)
+    && caretEl()?.closest(".nb-cal td[data-date]") && s.toString().trim() && document.getElementById("modal").hidden;
+  if (!ok) { selBtn?.remove(); return; }
+  selBtn ||= h("button", { type: "button", class: "nb-selbtn", onmousedown: (e) => e.preventDefault(), onclick: () => { selBtn.remove(); toTask(); } });
+  selBtn.textContent = S.teamOn ? "✅ Virar tarefa ou designar" : "✅ Virar tarefa";
+  const r = s.getRangeAt(0).getBoundingClientRect(), at = document.elementFromPoint(r.left + 2, r.top + 4);
+  if (at !== selBtn && !N.ed.contains(at)) { selBtn.remove(); return; } // o texto escolhido saiu da vista
+  document.body.append(selBtn);
+  const y = r.top - selBtn.offsetHeight - 6;
+  selBtn.style.left = `${Math.max(8, Math.min(r.left, innerWidth - selBtn.offsetWidth - 8))}px`;
+  selBtn.style.top = `${y > 60 ? y : r.bottom + 6}px`;
+}
+document.addEventListener("selectionchange", () => { clearTimeout(N.selT); if (N.ed) N.selT = setTimeout(selTip, 180); });
+document.addEventListener("scroll", () => { if (!N.ed) return; selBtn?.remove(); clearTimeout(N.selT); N.selT = setTimeout(selTip, 220); }, true); // some rolando e volta quando para
+function calMenu(e, cell) {
+  if (!cell.dataset.date && !cellDate(cell)) return;
+  e.preventDefault();
+  const s = getSelection();
+  if (!cell.contains(s.anchorNode)) caretTo(e.target.closest("li, div, p") || cell);
+  N.range = getSelection().getRangeAt(0).cloneRange();
+  const anchor = h("span", { style: { position: "fixed", left: `${e.clientX}px`, top: `${e.clientY}px`, width: "1px", height: "1px" } });
+  document.body.append(anchor);
+  popover(anchor, (close) => h("div", { class: "nb-pop-menu" },
+    h("button", { onmousedown: (ev) => ev.preventDefault(), onclick: () => { close(); toTask(); } }, icon("check", 14), S.teamOn ? "Virar tarefa ou designar…" : "Virar tarefa"),
+    h("button", { onmousedown: (ev) => ev.preventDefault(), onclick: () => { close(); sendPlan(); } }, h("span", { class: "nb-mi" }, "📤"), "Enviar todos os dias…")));
+  setTimeout(() => anchor.remove(), 0);
+}
 function cellMenu(e) {
   const cell = e.target.closest?.("td, th");
+  if (cell && N.ed.contains(cell) && cell.matches(".nb-cal td")) { calMenu(e, cell); return; }
   if (!cell || !N.ed.contains(cell) || cell.closest("table.nb-cal")) return;
   e.preventDefault();
   const s = getSelection();
@@ -2313,7 +2679,7 @@ function lineInfo(nodes, el) {
   }
   const struck = [...box.querySelectorAll("s, strike, del")].map((x) => x.textContent).join("").replace(/\s+/g, " ").trim();
   const done = !!el?.dataset?.done || (!!struck && struck === text);
-  const sent = (el?.classList?.contains("nb-sent")) || nodes.some((n) => n.nodeType === 1 && n.classList.contains("nb-sent"));
+  const sent = (el?.classList?.contains("nb-sent")) || nodes.some((n) => n.nodeType === 1 && (n.matches(".nb-sent, [data-task]") || n.querySelector(".nb-sent, [data-task]"))); // enviada ou já virou tarefa
   return { text, color, done, sent, el, nodes };
 }
 function planLines(td) {
@@ -2359,9 +2725,10 @@ function planItems() {
   }
   return items;
 }
-function markSent(it, id, owner = "") {
+function markSent(it, id, owner = "", to = "") {
   const mark = (el) => {
     el.classList.add("nb-sent");
+    if (to) el.dataset.to = to;
     if (id) el.dataset.task = id;
     if (id && owner) el.dataset.owner = owner;
   };
@@ -2372,9 +2739,9 @@ function markSent(it, id, owner = "") {
   it.nodes.forEach((n) => span.append(n));
 }
 const tagName = (label) => label.toLowerCase().replace(/\s+/g, "-");
-async function sendPlan() {
+async function sendPlan(range = null) {
   await save();
-  const items = planItems();
+  const items = planItems().filter((x) => !range || range.intersectsNode(x.el || x.nodes[0]));
   const todo = items.filter((x) => !x.sent);
   if (!items.length) { toast("Nada para enviar", "Escreva as tarefas dentro dos dias do calendário (uma por linha).", { ms: 4000 }); return; }
   if (!todo.length) { toast("Tudo já foi enviado", "As linhas com ✓ já estão no Calendário.", { ms: 3500 }); return; }
@@ -2387,17 +2754,20 @@ async function sendPlan() {
     me = (r.people || []).find((p) => p.me)?.id || "";
   } catch { /* sem equipe: tudo para mim */ }
   const today = todayISO();
+  const pick0 = people.length && teamPage(); // página da equipe: ninguém vem escolhido (ia tudo para o quadro de quem enviou)
+  const options = (cur) => [["", "Escolher…"], ["me", "Para mim"], ...people.map((p) => [p.id, p.nick])]
+    .map(([v, l]) => h("option", { value: v, selected: v === cur }, l));
   const rows = todo.map((it) => {
     const past = it.date < today; // dia que já passou: fica desmarcado (não cria de novo o que já aconteceu)
     const cb = h("input", { type: "checkbox", checked: !it.done && !past });
     it.cb = cb;
     const tagged = (it.el ? [it.el] : it.nodes || []).filter((n) => n.nodeType === 1).flatMap((n) => [n, ...n.querySelectorAll(".nb-at[data-person]")]);
     const at = tagged.filter((x) => x.matches(".nb-at[data-person]")).map((x) => x.dataset.person).find((id) => people.some((p) => p.id === id));
-    it.to = at || "";
+    it.to = at || (pick0 ? "" : "me");
     const color = PLAN.find(([l]) => l === it.tag)?.[1];
     const to = people.length ? h("select", { class: "pl-to", "aria-label": "Para quem", title: "Para quem é esta tarefa",
-      onchange: (e) => { it.to = e.target.value; } },
-    h("option", { value: "" }, "Para mim"), people.map((p) => h("option", { value: p.id, selected: p.id === it.to }, p.nick))) : null;
+      onchange: (e) => { it.to = e.target.value; } }, options(it.to)) : null;
+    it.sel = to;
     return h("div", { class: "pl-row" + (it.done ? " done" : "") + (past ? " past" : "") },
       h("label", { class: "pl-lbl" }, cb,
         h("span", { class: "pl-d", title: past ? "Esse dia já passou" : "" }, `${it.date.slice(8)}/${it.date.slice(5, 7)}`),
@@ -2408,9 +2778,11 @@ async function sendPlan() {
   const skipped = items.length - todo.length;
   const pastN = todo.filter((x) => x.date < today).length;
   const body = h("div", { class: "pl" },
-    h("p", { class: "muted pl-help" }, `${todo.length} linha${todo.length > 1 ? "s" : ""} para virar tarefa${skipped ? ` (${skipped} já enviada${skipped > 1 ? "s" : ""} antes, com ✓, ficam de fora)` : ""}. Desmarque o que não quiser.`
-      + (pastN ? ` Dias que já passaram vêm desmarcados.` : "") + (people.length ? " Ao lado de cada linha, escolha quem faz: a outra pessoa recebe como sugestão." : "")),
+    h("p", { class: "muted pl-help" }, `${todo.length} linha${todo.length > 1 ? "s" : ""} para virar tarefa${skipped ? ` (${skipped} já enviada${skipped > 1 ? "s" : ""} antes, com ✓, fica${skipped > 1 ? "m" : ""} de fora)` : ""}. Desmarque o que não quiser.`
+      + (pastN ? ` Dias que já passaram vêm desmarcados.` : "") + (people.length ? " Escolha quem faz: a outra pessoa recebe um aviso e aceita no Quadro dela. No seu só entra o que for para você." : "")),
     h("div", { class: "pl-opts" },
+      people.length ? h("div", {}, h("small", { class: "muted" }, "Todas as linhas para"), h("select", { class: "pl-to pl-all", "aria-label": "Todas as linhas para",
+        onchange: (e) => { for (const x of todo) { x.to = e.target.value; x.sel.value = x.to; } } }, options(pick0 ? "" : "me"))) : null,
       h("div", {}, h("small", { class: "muted" }, "A data do dia vira"), seg([["due_date", "Prazo"], ["plan_date", "Dia para fazer"]], field, (v) => { field = v; }, "A data vira")),
       h("div", {}, h("small", { class: "muted" }, "Agenda"), seg([["me", "Minha"], ["area", "Da área"]], agenda, (v) => { agenda = v; }, "Agenda")),
       h("label", { class: "pl-chk" }, h("input", { type: "checkbox", checked: true, onchange: (e) => { useTags = e.target.checked; } }), "Cor da legenda vira etiqueta"),
@@ -2420,17 +2792,19 @@ async function sendPlan() {
   modal("📤 Enviar para o Calendário", body, [["Cancelar", null, "ghost"], ["Criar as tarefas", async () => {
     const pick = todo.filter((x) => x.cb.checked);
     if (!pick.length) { toast("Nada marcado", null, { ms: 1800 }); return false; }
+    const none = pick.filter((x) => !x.to).length;
+    if (none) { toast("Escolha para quem", `Falta em ${none} ${none > 1 ? "linhas marcadas" : "linha marcada"}. Dá para escolher para todas de uma vez, em cima.`, { ms: 4000 }); return false; }
     try {
       const before = new Set((await api("GET", "/api/tags")).map((t) => t.name));
       for (const it of pick) {
-        if (it.to) { // de outra pessoa: vai como sugestão (ela aceita ou recusa); a data vira o prazo
+        if (it.to !== "me") { // de outra pessoa: vai como sugestão (ela aceita ou recusa); a data vira o prazo
           const nick = people.find((p) => p.id === it.to)?.nick || "";
           const title = it.text.split(`@${nick}`).join("").replace(/\s+/g, " ").trim() || it.text;
           await api("POST", "/api/team/suggest", { to: it.to, title: title.slice(0, 200), due_date: it.date, agenda });
           if (alsoMine) { // cópia minha, para acompanhar
             const t = await api("POST", "/api/tasks", { title: `${title.slice(0, 180)} (${nick})`, [field]: it.date, agenda, tags: useTags && it.tag ? [tagName(it.tag)] : [] });
-            markSent(it, t.id, teamPage() ? me : "");
-          } else markSent(it, null);
+            markSent(it, t.id, teamPage() ? me : "", nick);
+          } else markSent(it, null, "", nick);
           continue;
         }
         const t = await api("POST", "/api/tasks", { title: it.text.slice(0, 200), [field]: it.date, agenda, tags: useTags && it.tag ? [tagName(it.tag)] : [] });
@@ -2451,7 +2825,7 @@ async function sendPlan() {
     changed();
     await S.actions.refresh(true);
     const first = pick.map((x) => x.date).sort()[0];
-    const sent = pick.filter((x) => x.to).length, mine = pick.length - sent;
+    const sent = pick.filter((x) => x.to !== "me").length, mine = pick.length - sent;
     toast(mine ? `${mine} tarefa${mine > 1 ? "s" : ""} no Calendário` : `${sent} sugest${sent > 1 ? "ões enviadas" : "ão enviada"}`,
       `As linhas enviadas ganharam ✓ (não vão de novo).${sent && mine ? ` ${sent} foi para a equipe como sugestão.` : ""}${mine ? " Clique no ✎ para editar a tarefa." : ""}`, { kind: "ok", ms: 6000,
       actions: [["Ver no Calendário", () => { calendarGoTo(first); S.actions.go("calendar"); }, true]] });
@@ -2724,11 +3098,11 @@ function toggleFold(hd) {
 }
 
 // @pessoa: só em página da equipe; avisa só quem foi mencionado
-const teamPage = () => !N.page?.inbox && bookOf(N.page?.book_id)?.shared_id;
+const teamPage = () => !N.page?.inbox && (N.page?.own_share || bookOf(N.page?.book_id)?.shared_id);
 async function mentionPicker() {
   let r;
   try { r = await api("GET", "/api/team/ranking"); } catch { return; }
-  const people = (r.people || []).filter((p) => !p.me);
+  const people = (r.people || []).filter((p) => !p.me && (!N.teamWith || N.teamWith.includes(p.nick)));
   if (!people.length || !N.ed) return;
   pickAt(people.map((p) => ({ id: p.id, icon: "👤", label: p.nick })), { placeholder: "Mencionar quem?", empty: "Ninguém com esse nome", back: 1,
     onPick: (x) => mention(x) });
@@ -2751,7 +3125,7 @@ async function saveTemplate(p) {
   if (name === null) return;
   const doc = new DOMParser().parseFromString(`<body>${clean(await pageHTML(p.id))}</body>`, "text/html");
   doc.querySelectorAll("[data-task]").forEach((x) => x.removeAttribute("data-task"));
-  doc.querySelectorAll(".nb-sent").forEach((x) => x.classList.remove("nb-sent"));
+  doc.querySelectorAll(".nb-sent").forEach((x) => { x.classList.remove("nb-sent"); x.removeAttribute("data-to"); });
   doc.querySelectorAll(".nb-at").forEach((x) => x.replaceWith(x.textContent));
   try { await api("POST", "/api/nb-templates", { name: name || p.title || "Meu modelo", icon: p.icon, content: doc.body.innerHTML }); } catch { return; }
   await loadTpls();

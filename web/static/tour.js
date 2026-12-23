@@ -106,6 +106,7 @@ const HELP = {
       { sel: ".nb-side-foot .btn:not(.nb-draft-btn)", title: "Novo caderno ou pasta", text: "A pasta agrupa cadernos (arraste um caderno para ela). Cor do caderno: ⋯ › Cor." },
       { sel: ".nb-split", title: "Largura", text: "Arraste para alargar a lista; dois cliques volta." },
       { sel: ".nb-title", title: "Título", text: "Em cima dele, o caminho (pasta › caderno › página de cima)." },
+      { sel: ".nb-save", title: "Salvar", text: "Opcional: o Track salva sozinho enquanto você escreve. Aqui (ou Ctrl+S) salva na hora; ao lado, o horário do último salvamento." },
       { sel: ".nb-tools", title: "Formatação", text: "Títulos, tamanho da letra, negrito, cores, pincel (copiar formatação), listas, checklist, tabela, calendário, desenho e Virar tarefa. Clique numa imagem para centralizar ou mudar o tamanho." },
       { sel: ".nb-focus", title: "Só a folha", text: "Esconde a lista de cadernos e recolhe o menu do Track (Ctrl+Shift+F). Clique de novo para voltar." },
       { sel: ".nb-sheet", title: "Página", text: "Escreva aqui. \"- \" vira lista, \"[] \" checklist, \"# \" título. Numa tabela aparecem os botões de linha, coluna e 🎨 Cor (pintar o fundo)." },

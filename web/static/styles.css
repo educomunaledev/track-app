@@ -2892,3 +2892,33 @@ html.quiet .off-box { animation-play-state: running !important; }
 .steps-row { gap: 14px; }
 .steps-ok { width: 22px; text-align: center; }
 .steps-row.done .set-txt { opacity: .65; }
+
+/* -------- 0.8.21: compartilhar com algumas pessoas e designar pelo calendário das Anotações */
+.nb-ed .nb-sent[data-to]::after { content: " ✓ " attr(data-to); color: var(--good, #30a46c); font-weight: 700; font-size: 11px; }
+.nb-ed .nb-sent[data-to][data-task]::after { content: " ✎ ✓ " attr(data-to); }
+.nb-selbtn { position: fixed; z-index: 40; border: 0; border-radius: 9px; padding: 7px 12px; background: var(--accent); color: #fff; font: 600 13px var(--font); cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, .3); }
+.nb-who, .nb-share { display: flex; flex-direction: column; gap: 10px; min-width: min(420px, 74vw); }
+.nb-who-t { width: 100%; font-size: 15px; font-weight: 600; }
+.nb-who-d { display: flex; align-items: center; gap: 10px; }
+.nb-share-tip { margin: 0; font-size: 12.5px; }
+.nb-team-who { border: 0; background: none; padding: 0; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+.nb-team-who:hover { text-decoration: underline; }
+.nb-team-who:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.pl-all { max-width: 170px; padding: 6px 8px; font-size: 13px; }
+
+/* escrever juntos: cursor de cada pessoa na página (fora do texto) */
+.nb-live { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: inherit; }
+.nb-cur { position: absolute; left: 0; top: 0; transition: transform .16s ease-out; }
+.nb-cur i { position: absolute; left: -1px; top: 0; width: 2px; background: var(--pc); border-radius: 1px; }
+.nb-cur b { position: absolute; left: -1px; bottom: 0; padding: 0 5px; font: 600 11px/16px var(--font, inherit); color: #fff; background: var(--pc); border-radius: 5px 5px 5px 0; white-space: nowrap; }
+.nb-cur u { position: absolute; box-shadow: inset 0 0 0 2px var(--pc); opacity: .75; border-radius: 2px; }
+.nb-peer { border: 0; font: inherit; font-weight: 600; color: #fff; background: var(--pc); border-radius: 999px; padding: 1px 9px; cursor: pointer; }
+.nb-peer:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+html.lite .nb-cur { transition: none; }
+body.nb-printing .nb-live { display: none; }
+.nb-status.ok { color: var(--ok); font-weight: 600; }
+.nb-save { flex: none; white-space: nowrap; }
+.nb-by b { font-weight: 700; }
+.nb-head { flex-wrap: wrap; row-gap: 2px; }
+.nb-tt { flex: 1 1 340px; }
+.nb-head > .nb-status { margin-left: auto; }

@@ -20,7 +20,7 @@ function cardTexture(i) {
   t.userData.draw(); return t;
 }
 
-export function makeScene(canvas, calm) {
+export function makeScene(canvas, calm, svh) {
   const small = innerWidth < 760;
   const R = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
   R.setPixelRatio(Math.min(devicePixelRatio, small ? 1.5 : 1.75));
@@ -63,7 +63,8 @@ export function makeScene(canvas, calm) {
     g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); tileG.dispose(); var tile = new THREE.Mesh(g, tileM); tile.position.z = -1.5; tile.receiveShadow = true; spin.add(tile); }
 
   // cartões
-  const N = 28, geo = new RoundedBoxGeometry(2.8, 1, .12, 4, .055), side = new THREE.MeshStandardMaterial({ color: "#eef0f5", roughness: .6 }), cards = [];
+  const N = small ? 18 : 28, geo = new RoundedBoxGeometry(2.8, 1, .12, 4, .055), side = new THREE.MeshStandardMaterial({ color: "#eef0f5", roughness: .6 }), cards = [];
+  { const n = geo.attributes.position.count / 6; geo.clearGroups(); geo.addGroup(0, n * 4, 0); geo.addGroup(n * 4, n, 4); geo.addGroup(n * 5, n, 5); } // 3 desenhos por cartão em vez de 6
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   for (let i = 0; i < N; i++) {
     const front = new THREE.MeshStandardMaterial({ map: cardTexture(i), roughness: .75, envMapIntensity: .75, color: "#e9ebf0" });
@@ -74,37 +75,56 @@ export function makeScene(canvas, calm) {
   }
 
   let W = 1, H = 1; // meia largura e meia altura visíveis em z = 0
-  const size = () => { const w = innerWidth, h = innerHeight; R.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); H = Math.tan(cam.fov * Math.PI / 360) * cam.position.z; W = H * cam.aspect; sky.material.uniforms.r.value = w / h; };
-  size(); addEventListener("resize", size);
+  // Celular (small): as barras do navegador abrem e fecham durante a rolagem. A tela 3D tem sempre a altura maior (100lvh) e a
+  // conta usa a menor (view = 100svh): nada é refeito no meio da rolagem, que era o que travava.
+  let view = innerHeight, wide = 0, room = null, tw = 0, th = 0;
+  const size = () => { const w = innerWidth, full = small ? canvas.clientHeight || innerHeight : Math.max(innerHeight, canvas.clientHeight); if (w !== wide) { wide = w; view = small ? svh() : innerHeight; } if (w === tw && full === th) return small || lens(); tw = w; th = full; R.setSize(w, full, false); lens(); sky.material.uniforms.r.value = w / full; };
+  const lens = () => { const w = innerWidth; cam.setViewOffset(w, view, 0, 0, w, th); H = Math.tan(cam.fov * Math.PI / 360) * cam.position.z; W = H * cam.aspect; };
+  size(); addEventListener("resize", size); new ResizeObserver(size).observe(canvas);
 
   // posição do anel por capítulo: x e y em fração da meia tela, escala, giros
+  const start = () => { // celular: o anel ocupa só o vão entre o texto e a linha do dia
+    if (!room) return [0, -.46, .56, -.28, .3];
+    const px = view / (2 * H), R0 = 3.7, s = Math.min(.6, Math.max(.3, (room[1] - room[0]) / (2 * R0 * px))), r = s * R0 * px;
+    return [0, 1 - 2 * Math.max(room[0] + r, (room[0] + room[1]) / 2) / view, s, -.28, .3]; };
   const poses = () => W < H ? [
-    [0, -.46, .56, -.28, .3], [.5, 1.3, .2, 0, .4], [.1, -.66, .5, -.4, .5], [.7, 1.3, .2, 0, .4], [0, -.05, .72, 0, 0], [.7, 1.3, .2, .2, -.4], [0, .1, .56, 0, 0]]
+    start(), [.5, 1.3, .2, 0, .4], [.1, ph ? 1 - 2 * Math.min(ph.spot, view * 1.3) / view : -.66, ph ? .42 : .5, -.4, .5], [.7, 1.3, .2, 0, .4], [0, -.05, .72, 0, 0], [.7, 1.3, .2, .2, -.4], [0, .1, .56, 0, 0]]
     : [[.47, .02, 1.02, -.26, .34], [.86, .66, .25, -.1, .4], [.84, .46, 1.35, -.55, -.5], [.2, .8, .22, 0, .4], [0, -.02, 1.16, 0, 0], [.84, .62, .28, .2, -.4], [0, .16, .9, 0, 0]];
+  let ph = null; // celular: { y: rolagem, spot: onde o anel para embaixo de "Uma linha basta", cols: colunas do quadro na tela, b: chegada ao quadro, o: quadro aparecendo }
+  // celular: os cartões saem da abertura, dão a volta por fora da tela (sem passar no texto) e pousam nas colunas do quadro
+  const phoneCard = (c, n, t, p, tm) => {
+    const u = c.userData, i = t | 0, f = ease(t - i); let s = 0;
+    if (t < 1.98 && ph.o < 1) { const k = ease(clamp(ph.b * 1.45 - (n % 9) * .05)), C = ph.cols[n % 4], px = 2 * H / view, s0 = pose(c, n, 0, 0, tm, qa, va), row = n / 4 | 0;
+      vb.set((C[0] + C[2] / 2 - innerWidth / 2) * px, H - (C[1] + 66 + row * 52) * px, 0); qb.identity(); s = lerp(s0, C[2] * .88 * px / 2.8, k); c.position.lerpVectors(va, vb, k); c.position.x += (n % 2 ? 1 : -1) * Math.sin(k * Math.PI) * W * 1.7; c.position.z += Math.sin(k * Math.PI) * 1.5; c.quaternion.slerpQuaternions(qa, qb, k); }
+    else if (i === 1 || i === 2) { s = pose(c, n, 2, 0, tm, qa, va) * (i === 1 ? f : 1 - f); c.position.copy(va); c.quaternion.copy(qa); }
+    else if (i >= 5) { s = pose(c, n, 6, t >= 6 ? p : 0, tm, qa, va) * (i === 5 ? f : 1); c.position.copy(va); c.quaternion.copy(qa); }
+    c.visible = s > .01; if (c.visible) c.scale.setScalar(s); };
   const O = new THREE.Object3D(), qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), va = new THREE.Vector3(), vb = new THREE.Vector3(), E = new THREE.Euler();
   const pose = (c, i, ch, p, tm, q, v) => { // devolve a escala
     const u = c.userData, port = W < H; let s = 0; E.set(0, 0, 0); v.set(0, 0, 0);
-    if (ch === 0) { const P = poses()[0], k = port ? .62 : 1; v.set(P[0] * W + Math.cos(u.an + tm * .03) * u.ra * 1.25 * k, P[1] * H + Math.sin(u.an + tm * .03) * u.ra * .95 * k + Math.sin(tm * .6 + u.ph) * .16, u.z); E.set(u.r[0] + Math.sin(tm * .4 + u.ph) * .1, u.r[1], u.r[2]); s = u.k * (port ? .62 : 1); if (!port) { const lim = W * .06 + u.k * 1.6 + Math.max(0, -u.z) * .1; if (v.x < lim) { v.x = lim + (lim - v.x) * 1.5; v.z = -3.6 - u.k; } } else { const top = -H * .16 - s * .9; if (v.y > top) v.y = top - (v.y - top) * .7; } } // no celular, nada atrás do texto
-    else if (ch === 1) { const col = i % 4, row = i / 4 | 0, w = port ? W * .47 : Math.min(W * .43, 5.1); v.set((col - 1.5) * w, H * (port ? .14 : .34) - row * (port ? .82 : 1.5), 0); s = (port ? w / 3.1 : 1.25) * (1 - ease(clamp((p - .1) * 5))); v.z = ease(clamp((p - .1) * 5)) * 3; }
+    if (ch === 0) { const P = poses()[0], k = port ? .62 : 1; v.set(P[0] * W + Math.cos(u.an + tm * .03) * u.ra * 1.25 * k, P[1] * H + Math.sin(u.an + tm * .03) * u.ra * .95 * k + Math.sin(tm * .6 + u.ph) * .16, u.z); E.set(u.r[0] + Math.sin(tm * .4 + u.ph) * .1, u.r[1], u.r[2]); s = u.k * (port ? .62 : 1); if (!port) { const lim = W * .06 + u.k * 1.6 + Math.max(0, -u.z) * .1; if (v.x < lim) { v.x = lim + (lim - v.x) * 1.5; v.z = -3.6 - u.k; } } else { const top = (room ? H * (1 - 2 * room[0] / view) : -H * .16) - s * .9; if (v.y > top) v.y = top - (v.y - top) * .7; const q = 1 - v.z / 24, a0 = (top - .1) * q, a1 = (-H + s * 1.5 + .2) * q; v.y = Math.max(a1 + Math.sin(u.ph) * .15, Math.min(a0, v.y)); if (ph) v.y += 2 * H * ph.y / view * q; } } // no celular, nada atrás do texto
+    else if (ch === 1) { const col = i % 4, row = i / 4 | 0, w = Math.min(W * .43, 5.1); v.set((col - 1.5) * w, H * .34 - row * 1.5, 0); s = 1.25 * (1 - ease(clamp((p - .1) * 5))); v.z = ease(clamp((p - .1) * 5)) * 3; }
     else if (ch === 2) { const P = poses()[2], a = i / N * Math.PI * 2 + tm * .06; v.set(P[0] * W + Math.cos(a) * 6.6 * P[2] / 1.35, P[1] * H + Math.sin(a) * 6.6 * P[2] / 1.35, -2); E.set(0, 0, a); s = .55 * P[2] / 1.35; }
-    else if (ch === 3) { const x = port ? 0 : W * .42; v.set(x + (i % 7 - 3) * (port ? W * .27 : W * .13), H * .3 - (i / 7 | 0) * 1.9, 0); s = 0; }
+    else if (ch === 3) { v.set(W * .42 + (i % 7 - 3) * W * .13, H * .3 - (i / 7 | 0) * 1.9, 0); s = 0; }
     else if (ch === 6) { const k = ease(clamp(p * 1.5 - i / N * .35)), a = i / N * Math.PI * 2 + tm * .1 + k * 5, r = lerp(port ? 4.4 : 7.4, 0, k), P = poses()[6]; v.set(Math.cos(a) * r, P[1] * H + Math.sin(a) * r * .62, Math.sin(a) * 2.4 + 1); E.set(0, 0, Math.sin(a) * .5); s = (port ? .4 : .62) * (1 - k); }
     q.setFromEuler(E); return s;
   };
   let mx = 0, my = 0; addEventListener("pointermove", (e) => { mx = e.clientX / innerWidth * 2 - 1; my = 1 - e.clientY / innerHeight * 2; }, { passive: true });
-  let fill = .06, cx = 0, cy = 0;
-  return { paint: () => cards.forEach((c) => c.material[4].map.userData.draw()), render(t, p, tm, want, pop, snap, dog, exit) { // t = capítulo contínuo, p = andamento dentro do capítulo
-    if (calm) tm = 0;
-    const i = Math.min(6, t | 0), j = Math.min(6, i + 1), f = ease(t - i), P = poses(); P[4][0] = dog[0]; P[4][1] = dog[1]; const a = P[i], b = P[j], m = (n) => lerp(a[n], b[n], f);
+  let fill = .06, warm = 3, cx = 0, cy = 0;
+  return { room: (a) => { room = a; }, paint: () => cards.forEach((c) => c.material[4].map.userData.draw()), render(t, p, tm, want, pop, snap, dog, exit, phone) { // t = capítulo contínuo, p = andamento dentro do capítulo
+    if (calm) tm = 0; ph = phone;
+    if (!small && view !== innerHeight) { view = snap || calm || Math.abs(view - innerHeight) < 1 ? innerHeight : lerp(view, innerHeight, .12); lens(); }
+    const i = Math.min(6, t | 0), j = Math.min(6, i + 1), f = ease(t - i), P = poses(); P[4][0] = dog[0]; P[4][1] = dog[1]; if (dog[2]) P[4][2] = dog[2]; const a = P[i], b = P[j], m = (n) => lerp(a[n], b[n], f);
     fill = calm || snap ? want : lerp(fill, want, .09); uf.value = fill;
     const ang = fill * Math.PI * 2; caps[0].position.set(0, 3, 0); caps[1].position.set(Math.sin(ang) * 3, Math.cos(ang) * 3, 0);
     cx = lerp(cx, mx, .05); cy = lerp(cy, my, .05);
-    ring.position.set(m(0) * W, m(1) * H + exit * 2 * H * 1.09, lerp(0, i === 3 || i === 4 ? -2 : 0, i === 4 ? 1 - f : f)); ring.scale.setScalar(m(2) * (1 + pop * .12));
+    const bow = !ph ? 0 : i === 0 ? .5 : i < 3 ? 1.5 : 0; // celular: entre uma parte e outra o anel dá a volta por fora, sem passar no texto
+    ring.position.set((m(0) + Math.sin(f * Math.PI) * bow) * W, m(1) * H + exit * 2 * H * 1.09, lerp(0, i === 3 || i === 4 ? -2 : 0, i === 4 ? 1 - f : f)); ring.scale.setScalar(m(2) * (1 + pop * .12));
     const end = clamp(t - 5), idle = calm ? 0 : 1 - ease(end);
-    spin.rotation.set(m(3) - cy * .16 + Math.sin(tm * .5) * .05 * idle, m(4) + cx * .3 + Math.sin(tm * .35) * .12 * idle, 0);
+    spin.rotation.set(m(3) - cy * .16 + Math.sin(tm * .5) * .05 * idle, m(4) + cx * .3 + Math.sin(tm * (small ? .8 : .35)) * (small ? .3 : .12) * idle, 0);
     const back = i === 4 ? f : i === 3 ? 1 - f : 1; check.scale.setScalar(Math.max(.001, back)); // no capítulo do cachorro o visto dá lugar a ele
-    const tl = t >= 6 ? ease(clamp((p - .5) * 3)) : 0; tile.visible = tl > 0; tile.scale.setScalar(Math.max(.001, tl));
-    cards.forEach((c, n) => { const s0 = pose(c, n, i, t >= 6 ? p : i === 1 ? p : 0, tm, qa, va), s1 = pose(c, n, j, 0, tm, qb, vb), u = c.userData, k = ease(clamp((t - i) * 1.35 - (n % 9) * .04));
+    const tl = t >= 6 ? ease(clamp((p - .5) * 3)) : 0; tile.visible = tl > 0 || warm-- > 0; tile.scale.setScalar(Math.max(.001, tl));
+    cards.forEach((c, n) => { if (ph) return phoneCard(c, n, t, p, tm); const s0 = pose(c, n, i, t >= 6 ? p : i === 1 ? p : 0, tm, qa, va), s1 = pose(c, n, j, 0, tm, qb, vb), u = c.userData, k = ease(clamp((t - i) * 1.35 - (n % 9) * .04));
       const s = lerp(s0, s1, k); c.visible = s > .01; if (!c.visible) return;
       c.position.lerpVectors(va, vb, k); c.position.z += Math.sin(k * Math.PI) * 2.4; c.quaternion.slerpQuaternions(qa, qb, k); c.scale.setScalar(s);
       const dx = c.position.x - mx * W, dy = c.position.y - my * H, d = Math.hypot(dx, dy) || 1, push = !calm && i === 0 ? Math.max(0, 1 - d / 3) * 1.1 : 0;

@@ -5,15 +5,17 @@ A API (api.py) e o agendador (reminders.py) só falam com o banco por aqui.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
 import random
 import re
 import sqlite3
+import threading
 from datetime import date, datetime, timedelta
 
-from . import errors
+from . import errors, nbmerge
 from . import gamification as gm
 from . import holidays as hol
 from . import pet as petmod
@@ -146,6 +148,7 @@ def parse_quick(text: str, today: date | None = None) -> dict:
 class Store:
     def __init__(self, db: Database) -> None:
         self.db = db
+        self.nb_lock = threading.RLock()  # gravar página: a tela e a linha da equipe, uma por vez
         self._dress_pack()
 
     # ======================================================== colunas
@@ -2906,7 +2909,7 @@ class Store:
         order = "removed_at DESC" if removed else "position, id"
         return self.db.all(
             "SELECT id, title, icon, paper, position, book_id, parent_id, inbox, created_at, updated_at, removed_at, "
-            "shared_id, shared_by, shared_at, "
+            "shared_id, shared_by, shared_at, own_share, share_to, share_owner, "
             "length(content) AS size, substr(content, 1, 4000) AS head "
             f"FROM notebook WHERE removed_at {cond} ORDER BY {order}"
         )
@@ -3104,7 +3107,9 @@ class Store:
         """Apaga o caderno; as páginas dele vão para Removidas (restaurar põe no primeiro caderno).
         Caderno da equipe: some para todos (nbshare.py manda na próxima volta)."""
         b = self._book(bid)
-        if b.get("shared_id"):
+        if b["share_to"] and b["share_owner"] != self.db.settings().get("team_id"):
+            self.nb_leave(b["shared_id"], book=bid)  # caderno que alguém dividiu comigo: só eu saio
+        elif b.get("shared_id"):
             gone = [g for g in self.db.settings().get("nb_share_gone") or [] if g != b["shared_id"]]
             self.db.set_settings({"nb_share_gone": [*gone, b["shared_id"]][-50:]})
         stamp = now_iso()
@@ -3119,8 +3124,37 @@ class Store:
         self._nb_books_ok()  # rascunhos que estavam presos a este caderno vão para outro (continuam rascunho)
         return {"removed_pages": n}
 
+    def nb_leave(self, sid: str, book: int | None = None, page: int | None = None) -> None:
+        """Sair do que alguém compartilhou só com algumas pessoas: aqui vira anotação comum, e não volta."""
+        left = [x for x in self.db.settings().get("nb_share_left") or [] if x != sid]
+        self.db.set_settings({"nb_share_left": [*left, sid][-200:]})
+        self.nb_unlink(book=book, page=page)
+
+    def nb_unlink(self, book: int | None = None, page: int | None = None) -> None:
+        clear = "shared_id = NULL, shared_book = NULL, shared_rev = 0, shared_sum = ''"
+        with self.db.tx() as c:
+            if page:
+                c.execute(
+                    f"UPDATE notebook SET {clear}, own_share = NULL, share_to = '', share_owner = '' WHERE id = ?",
+                    (page,),
+                )
+            if book:
+                c.execute(
+                    "UPDATE notebooks SET shared_id = NULL, shared_sum = '', share_to = '', share_owner = '' WHERE id = ?",
+                    (book,),
+                )
+                c.execute(
+                    f"UPDATE notebook SET {clear} WHERE book_id = ? AND own_share IS NULL", (book,)
+                )
+                c.execute(
+                    "UPDATE stickies SET shared_id = NULL, shared_in = NULL, shared_rev = 0, shared_sum = '' "
+                    "WHERE book_id = ?",
+                    (book,),
+                )
+
     def notebook_page(self, pid: int) -> dict:
-        return self._nb_row(pid)
+        row = self._nb_row(pid)
+        return {**row, "csig": csig(row["content"])}
 
     def notebook_create(
         self,
@@ -3180,8 +3214,27 @@ class Store:
         return self._nb_row(pid)
 
     def notebook_update(self, pid: int, data: dict) -> dict:
-        self._nb_row(pid)
+        """Muda a página. Com `was` (assinatura do texto que o editor abriu), o texto que chegou da equipe
+        nesse meio-tempo não é apagado: responde `stale`, a tela manda também a `base`, e os dois se juntam."""
+        with self.nb_lock:
+            return self._notebook_update(pid, data)
+
+    def _notebook_update(self, pid: int, data: dict) -> dict:
+        cur = self._nb_row(pid)
         values: dict = {}
+        merged = False
+        if "content" in data and "was" in data:
+            content = str(data["content"] or "")
+            if cur["content"] != content and csig(cur["content"]) != data["was"]:
+                if "base" not in data:
+                    return {"id": pid, "stale": True}
+                both = nbmerge.merge3(str(data["base"] or ""), content, cur["content"])
+                if (
+                    both is None or len(both) > self.NB_MAX
+                ):  # não deu para juntar: a da pasta vai para Versões
+                    self._nb_snapshot({**cur, "updated_at": "2000-01-01T00:00:00"}, content)
+                elif both != content:
+                    data, merged = {**data, "content": both}, True
         if "title" in data:
             values["title"] = str(data["title"] or "").strip()[:120]
         if "icon" in data:
@@ -3233,7 +3286,8 @@ class Store:
                         f"UPDATE notebook SET book_id = ? WHERE id IN ({','.join('?' * len(kids))})",
                         (values["book_id"], *kids),
                     )
-        return self._nb_row(pid)
+        row = self.notebook_page(pid)
+        return {**row, "merged": True} if merged else row
 
     def notebook_remove(self, pid: int, removed: bool = True) -> dict:
         self._nb_row(pid)
@@ -3448,6 +3502,7 @@ class Store:
         with self.db.tx() as c:
             c.execute("PRAGMA defer_foreign_keys = ON")
             was = {r[0]: r[1] for r in c.execute("SELECT id, created_at FROM notebook")}
+            c.execute("DELETE FROM nb_base")
             for t in reversed(self.TABLES):
                 if t == "team_requests" and t not in data:
                     continue  # backup de antes da 0.7.10 não traz as sugestões: ficam as daqui
@@ -3473,6 +3528,11 @@ class Store:
                     c.execute("DELETE FROM nb_versions WHERE page_id = ?", (pid,))
         self._nb_books_ok()  # backup antigo (sem cadernos): as páginas vão para o primeiro
         return {t: len(data.get(t, [])) for t in self.TABLES}
+
+
+def csig(content: str) -> str:
+    """Assinatura do texto de uma página: a tela sabe se o que ela abriu ainda é o que está gravado."""
+    return hashlib.sha1((content or "").encode("utf-8")).hexdigest()[:16]
 
 
 def status_of(r) -> tuple[str, str | None]:

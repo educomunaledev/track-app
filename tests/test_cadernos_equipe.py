@@ -2,6 +2,7 @@
 
 import pytest
 
+from track import nbshare
 from track.db import Database
 from track.store import Store
 from track.team import TeamSync
@@ -77,10 +78,10 @@ def test_os_dois_mexem_juntos_nada_se_perde(dupla):
     edu.notebook_update(p["id"], {"content": "<p>do Edu</p>"})
     ana.notebook_update(pa["id"], {"content": "<p>da Ana</p>"})
     volta(te, ta, te)
-    assert ana.notebook_page(pa["id"])["content"] == "<p>do Edu</p>"  # o primeiro a gravar vale
-    vers = [ana.nb_version(v["id"])["content"] for v in ana.nb_versions(pa["id"])]
-    assert "<p>da Ana</p>" in vers
-    assert any("junto com você" in t for t, _ in avisos)
+    for s, i in ((ana, pa["id"]), (edu, p["id"])):  # desde a 0.8.21 as duas se juntam
+        texto = s.notebook_page(i)["content"]
+        assert "do Edu" in texto and "da Ana" in texto
+    assert not any("junto com você" in t for t, _ in avisos)
 
 
 def test_notificar_avisa_uma_vez(dupla):
@@ -327,6 +328,7 @@ def test_versao_menor_com_conteudo_novo_tambem_chega(dupla):
     f = _pagina_na_pasta(te, edu, p["id"])
     data = json.loads(f.read_text(encoding="utf-8"))
     # Track antigo que não conseguiu ler o arquivo gravou como versão 1
+    data.pop("chain")  # versão antiga não manda
     f.write_text(json.dumps({**data, "rev": 1, "content": "<p>reset</p>"}), encoding="utf-8")
     volta(te, ta)
     assert edu.notebook_page(p["id"])["content"] == "<p>reset</p>"
@@ -377,7 +379,11 @@ def test_versoes_diferentes_de_antes_nao_somem(dupla):
             "UPDATE notebook SET content = '<p>da Ana, planejamento longo</p>', title = 'Janeiro' WHERE id = ?",
             (pa["id"],),
         )
-    ta.nb._resum(pa["id"])
+        linha = dict(c.execute("SELECT * FROM notebook WHERE id = ?", (pa["id"],)).fetchone())
+        c.execute(
+            "UPDATE notebook SET shared_sum = ? WHERE id = ?",
+            (nbshare.page_sig(linha, None), pa["id"]),
+        )
     f.write_text(json.dumps({**data, "content": "<p>da pasta</p>"}), encoding="utf-8")
     avisos.clear()
     volta(ta)

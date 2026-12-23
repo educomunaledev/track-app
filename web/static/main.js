@@ -277,7 +277,7 @@ document.addEventListener("keydown", (e) => {
   const blocked = !$("#modal").hidden || settingsOpen() || pickerOpen();
   // atalhos com Ctrl que valem em qualquer tela (a janela do Windows faria outra coisa com eles)
   if (ctrl) {
-    if (k === "s") { e.preventDefault(); if (!typing) toast("O Track salva sozinho", "Tudo o que você muda já fica gravado.", { ms: 2000 }); return; }
+    if (k === "s") { e.preventDefault(); if (S.saveNote?.()) return; if (!typing) toast("O Track salva sozinho", "Tudo o que você muda já fica gravado.", { ms: 2000 }); return; }
     if (k === "w") { e.preventDefault(); window.pywebview?.api?.frame_close?.(); return; } // fecha para a bandeja
     // Ctrl+\ = menu lateral só com ícones; nas Anotações, Ctrl+Shift+\ = lista de cadernos e Ctrl+Shift+F = só a folha
     if (e.code === "Backslash" || e.code === "IntlBackslash") {

@@ -17,6 +17,8 @@ import tarfile
 import urllib.request
 from pathlib import Path
 
+from PIL import Image
+
 HERE = Path(__file__).resolve().parent
 SRC, OUT, MODULES = HERE / "src", HERE / "publicar", HERE / "node_modules"
 APP = HERE.parent / "web" / "static"
@@ -124,6 +126,12 @@ def main():
     html = html.replace("/*CSS*/", css).replace("/*JS*/", js.replace("</script", "<\\/script"))
     (OUT / "index.html").write_text(html, encoding="utf-8", newline="\n")
     shutil.copytree(SRC / "img", OUT / "img", dirs_exist_ok=True)
+    for f in (SRC / "img").glob(
+        "*.webp"
+    ):  # foto menor para o celular: a grande engasgava a rolagem
+        with Image.open(f) as im:
+            small = im.resize((1020, im.height * 1020 // im.width), Image.LANCZOS)
+            small.save(OUT / "img" / f"{f.stem}-m.webp", quality=84, method=6)
 
     # as licenças das bibliotecas acompanham o site
     parts = []

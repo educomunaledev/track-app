@@ -41,6 +41,13 @@
 <button type="button" id="dog" class="wait" aria-label="Fazer carinho no cachorro"></button>
 <div class="d-right"><h3 id="br-n"></h3><div id="breeds" role="radiogroup" aria-label="Raça"></div><h3 id="co-n"></h3><div id="colors" role="radiogroup" aria-label="Cor do pelo"></div></div></div></section>
 
+<section id="jogo" class="game"><div class="wrap wide"><div class="g-head"><h2>Trabalhar vira jogo.</h2><p>Cada tarefa concluída dá XP para subir de nível e ossinhos para gastar na loja.</p></div>
+<div class="g-grid"><div class="g-box g-shop app"><div class="g-top"><h3>Loja</h3><span>Mais de 100 itens</span><b id="g-coins"></b></div><div class="g-shop-in"><div id="g-dog"></div><div id="g-items"></div></div><p id="g-msg" aria-live="polite"></p></div>
+<div class="g-box app"><div class="g-top"><h3>Conquistas</h3><span>33 para liberar</span></div><div id="g-ach" role="radiogroup" aria-label="Conquistas"></div><p id="g-ach-t" aria-live="polite"></p><p class="g-more">E ainda: 3 missões por dia, desafios e um baú semanal.</p></div>
+<div class="g-box app"><div class="g-top"><h3>Estatísticas</h3><span>Entregas na semana</span></div><div id="g-bars" role="img" aria-label="Exemplo de entregas por dia: segunda 4, terça 6, quarta 3, quinta 8, sexta 5"></div><ul class="g-facts"><li><b>12 dias</b>de sequência</li><li><b>92%</b>no prazo</li></ul></div>
+<button type="button" class="g-box g-recap" id="g-recap"></button></div>
+</div></section>
+
 <section id="equipe" class="ch dark team-ch"><div class="wrap wide team-grid"><div><h2>Equipe,<br>sem vigilância.</h2><p>Não tem servidor: a equipe usa uma pasta compartilhada. Entrar é opcional, e cada um escolhe o que mostra.</p>
 <div class="seg" id="share" role="radiogroup" aria-label="O que a equipe vê"></div><ul id="seen" class="app"></ul></div>
 <div><div id="podium"></div><div id="ask" class="app"></div></div></div></section>
@@ -48,8 +55,8 @@
 <section id="fim" class="ch dark end-ch"><div class="stick"><h2 id="closed">Dia fechado.</h2></div></section>
 
 <section id="baixar" class="dark dl"><div class="wrap wide">
-<div class="dl-top"><div><h2>Comece amanhã às 8h.</h2><p>Para Windows. Grátis e de código aberto.</p></div><div class="row"><a class="btn big" data-link="zip" data-goatcounter-click="baixar-fim">Baixar o Track</a><a class="btn big line" data-link="repo" data-goatcounter-click="abrir-github">Ver no GitHub</a></div></div>
-<div id="telas"><h3>O Track de verdade</h3><div class="seg" id="shots" role="radiogroup" aria-label="Telas do Track"></div><figure><a id="shot-a" target="_blank" title="Abrir em tamanho real"><img id="shot" width="2040" height="1200" loading="lazy" alt=""></a><figcaption id="shot-t" aria-live="polite"></figcaption></figure></div>
+<div class="dl-top"><div><h2>Comece hoje mesmo.</h2><p>Para Windows. Grátis e de código aberto.</p></div><div class="row"><a class="btn big" data-link="zip" data-goatcounter-click="baixar-fim">Baixar o Track</a><a class="btn big line" data-link="repo" data-goatcounter-click="abrir-github">Ver no GitHub</a></div></div>
+<div id="telas"><h3>O Track de verdade</h3><div class="seg" id="shots" role="radiogroup" aria-label="Telas do Track"></div><figure><a id="shot-a" target="_blank" title="Abrir em tamanho real"><img id="shot" width="2040" height="1200" loading="lazy" decoding="async" alt=""></a><figcaption id="shot-t" aria-live="polite"></figcaption></figure></div>
 <ol class="steps"><li><b>Descompacte o arquivo</b><span>O botão Baixar já traz o arquivo .zip do Track. Extraia em Documentos.</span></li><li><b>Abra o Track.exe</b><span>Ele se instala no seu usuário e cria o atalho na área de trabalho.</span></li><li><b>Ligue os lembretes</b><span>Em Configurações, marque “Abrir junto com o Windows”.</span></li></ol>
 <div class="two"><div class="warn"><h3>“O Windows protegeu o computador”</h3><p>Esse aviso pode aparecer porque o Track ainda não tem assinatura digital. Para abrir, clique em <b>Mais informações</b> e depois em <b>Executar assim mesmo</b>. No computador da empresa, siga as regras da TI.</p></div>
 <div class="faq"><details><summary>Funciona sem internet?</summary><p>Sim. Só a parte da equipe espera a rede voltar.</p></details><details><summary>Onde ficam as minhas tarefas?</summary><p>No seu computador, com cópia de segurança diária. Atualizar o programa não apaga nada.</p></details><details><summary>Preciso participar do ranking?</summary><p>Não. Tudo funciona sem entrar numa equipe.</p></details><details><summary>E as reuniões do Outlook?</summary><p>Aparecem no Calendário, só para leitura, com o Outlook clássico aberto. Vem desligado.</p></details><details><summary>Tem para celular ou Mac?</summary><p>Não. Por enquanto, só Windows.</p></details></div></div>
