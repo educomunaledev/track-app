@@ -21,6 +21,7 @@ import { undo, redo } from "./undo.js";
 import { setupNavTree } from "./navtree.js";
 import { setupTour } from "./tour.js";
 import { openWelcome, welcomeOpen } from "./welcome.js";
+import { backAtStart, backTime } from "./back.js";
 import { watchErrors } from "./errors.js";
 import { newsAfterUpdate, newsSeen } from "./news.js";
 import { openDemands, updateDemands } from "./demands.js";
@@ -312,7 +313,8 @@ document.addEventListener("keydown", (e) => {
 });
 
 // chamados pela janela (bandeja → Abrir / Nova tarefa)
-window.trackFocus = () => { refresh(true); pollNotices(); setTimeout(recapTime, 1500); };
+window.trackFocus = () => { refresh(true); pollNotices(); setTimeout(backTime, 400); setTimeout(recapTime, 1500); };
+document.addEventListener("pointerup", () => setTimeout(backTime, 300)); // janela aberta de um dia para o outro: conta quando a pessoa mexe
 window.trackNewTask = () => newTask();
 
 // ------------------------------------------------------------ placa de vídeo
@@ -482,7 +484,7 @@ watchErrors();
     await openWelcome();
     newsSeen();  // acabou de instalar: nada é "novidade"
   } else {
-    if (S.uiVersion === S.version) newsAfterUpdate();
+    backAtStart(() => { if (S.uiVersion === S.version && $("#modal").hidden) newsAfterUpdate(); });
     if (!S.tasks.length && S.view === "board") {
       toast("Bem-vindo ao Track", "Escreva no campo do topo e aperte Enter. Os botões embaixo dele escolhem prazo, agenda e prioridade.", { ms: 12000 });
     }

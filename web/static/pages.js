@@ -509,6 +509,7 @@ const BUILD = {
       sw(st, "notify_fun", "Reações e travessuras", "Também palmas e visitas. Elas continuam aparecendo no Ranking."),
       sw(st, "notify_game", "Conquistas, missões e baú", "Desligado, você vê só no Progresso."),
       sw(st, "recap_popup", "Retrospectiva do mês", "Avisa e abre sozinha no último dia útil do mês (ou no começo do seguinte). Fica no alto do Progresso dos 2 últimos dias do mês aos 2 primeiros do outro."),
+      sw(st, "back_popup", "Boas-vindas do cachorro", "Um recado dele no ano novo e quando você volta depois de 7 dias ou mais sem abrir o Track."),
       sw(st, "notify_update", "Versão nova do Track", "Desligado, o botão de atualizar continua no topo."));
     if (mode === "off") { kinds.classList.add("off"); kinds.inert = true; }
     return [

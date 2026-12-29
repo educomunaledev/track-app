@@ -488,6 +488,9 @@ DEFAULT_SETTINGS = {
     "pet_coats": {},  # cores que o cachorro usou em cada raça (pet.clean_coats)
     "pet_color": "",  # cor (pet.COLORS); "" = a cor típica da raça
     "recap_popup": True,  # mostrar a retrospectiva sozinha no último dia útil do mês
+    "back_popup": True,  # o cachorro dá as boas-vindas no ano novo e na volta de dias sem abrir
+    "back_last": "",  # último dia (AAAA-MM-DD) com a janela à vista da pessoa; só neste computador
+    "back_year": 0,  # último ano em que o "Feliz ano novo" apareceu
     "recap_seen": "",  # último mês mostrado (AAAA-MM)
     "missions_day": {},  # {"day": AAAA-MM-DD, "codes": [...]} missões sorteadas do dia
     "chest_last": {},  # prêmio do último baú aberto

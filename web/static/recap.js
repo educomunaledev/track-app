@@ -274,7 +274,7 @@ export async function openRecap(month = "", { year = 0, auto = false } = {}) {
 
 /** No último dia útil do mês (ou na abertura seguinte): abre uma vez, se não houver outra janela aberta. */
 export async function recapTime() {
-  if (document.hidden || open) return;
+  if (document.hidden || open || Date.now() < (S.quietUntil || 0)) return;
   const { month } = await api("GET", "/api/recap/due").catch(() => ({}));
   if (!month || open) return;
   // escrevendo ou com outra janela aberta: não interrompe, tenta de novo em 10 s

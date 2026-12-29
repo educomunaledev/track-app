@@ -2169,6 +2169,38 @@ class Store:
         )
         return w["month"] if n else None
 
+    BACK_DAYS = (
+        7  # dias sem abrir para o cachorro dar as boas-vindas (feriado prolongado não chega nisso)
+    )
+    NEW_YEAR_DAYS = 15  # até que dia de janeiro vale o "Feliz ano novo"
+
+    def welcome_back(self, last: str = "", today: date | None = None) -> dict:
+        """A pessoa está com a janela à vista: anota o dia e diz se é hora das boas-vindas.
+        `last` = última abertura que a tela conhecia, para quem ainda não tem `back_last` (até a 0.8.23)."""
+        d = today or date.today()
+        st = self.db.settings()
+        if st.get("onboard"):  # primeiro acesso: ninguém está voltando
+            return {"kind": None}
+        test = bool(os.environ.get("TRACK_VOLTA_JA"))  # simulado: mostra sem esperar a data
+        year = d.year + (test and d.month == 12)
+        try:
+            gone = (d - date.fromisoformat(st.get("back_last") or last)).days
+        except ValueError:
+            gone = 0
+        fresh = (d.month == 1 and d.day <= self.NEW_YEAR_DAYS) or test
+        kind = None
+        if fresh and (st.get("back_year") or 0) < year:
+            kind = "year"
+        elif gone >= self.BACK_DAYS or (test and not self.__dict__.get("_back_shown")):
+            kind = "away"
+        self._back_shown = True
+        new = {"back_last": d.isoformat(), **({"back_year": year} if kind == "year" else {})}
+        if any(st.get(k) != v for k, v in new.items()):
+            self.db.set_settings(new)
+        if not st.get("back_popup", True) or st.get("notify_off"):
+            kind = None
+        return {"kind": kind, "year": year}
+
     def recap_due(self, today: date | None = None) -> dict:
         """Mês para abrir sozinho: uma vez, só com entregas, e desligável (`recap_popup`)."""
         st = self.db.settings()

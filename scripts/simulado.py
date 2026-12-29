@@ -561,7 +561,8 @@ def vivo() -> dict:
 def abrir_track() -> None:
     exe = PROGRAMA / "Track.exe"
     env = {**os.environ, "TRACK_HOME": str(HOME), "TRACK_NO_LOCAL": "1",
-           "TRACK_OUTLOOK_FAKE": str(DATA / "reunioes.json"), "TRACK_RECAP_JA": "1"}  # fmt: skip
+           "TRACK_OUTLOOK_FAKE": str(DATA / "reunioes.json"), "TRACK_RECAP_JA": "1",
+           "TRACK_VOLTA_JA": "1"}  # fmt: skip
     subprocess.Popen([str(exe)], env=env, cwd=str(exe.parent))
 
 

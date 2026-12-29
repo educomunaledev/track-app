@@ -4,6 +4,9 @@
 import { S, api, h, modal } from "./core.js";
 
 export const NEWS = [
+  ["0.8.24", [
+    ["🐶", "Boas-vindas do cachorro", "No ano novo, e quando você volta depois de 7 dias ou mais, ele vem te receber. Para desligar: Configurações › Notificações."],
+  ]],
   ["0.8.23", [
     ["↔️", "Dias do tamanho que você quiser", "No calendário do mês das Anotações, arraste a linha entre os dias para mudar a largura, ou a de baixo para mudar a altura. No botão direito também: Aumentar, Diminuir e Tamanho padrão."],
     ["🖥️", "Mais espaço para escrever", "Página com calendário do mês agora aproveita a largura da tela."],

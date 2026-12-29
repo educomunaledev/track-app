@@ -369,6 +369,12 @@ def create_app(
             return {"month": None}
         return store.recap_due()
 
+    @app.post("/api/back")
+    def welcome_back(data: dict = Body(default={})):
+        if sched.visible is not None and not sched.visible():  # na bandeja ninguém voltou ainda
+            return {"kind": None, "hidden": True}
+        return store.welcome_back(str(data.get("last") or ""))
+
     @app.post("/api/recap/seen")
     def recap_seen(data: dict = Body(default={})):
         ym = str(data.get("month") or "")
@@ -1118,15 +1124,20 @@ def create_app(
             "tickets_auto_path",
             "tickets_named_id",
             "gpu_lost",
+            "back_last",
+            "back_year",
             "ui_zoom",
         ):  # só pelo próprio programa
             data.pop(k, None)
-        for k in ("team_play", "team_jokes", "team_strip", "recap_popup", "team_auto", "tell_edits", "notifications", "notify_off", "notify_tasks",
+        for k in ("team_play", "team_jokes", "team_strip", "recap_popup", "back_popup", "team_auto", "tell_edits", "notifications", "notify_off", "notify_tasks",
                   "notify_team", "notify_fun", "notify_update", "notify_game", "notify_tickets", "gpu_off"):  # fmt: skip
             if k in data:
                 data[k] = bool(data[k])
         if "onboard" in data:
             data["onboard"] = False  # a tela só pode encerrar o primeiro acesso, nunca religar
+            if db.settings().get("onboard"):  # quem acabou de chegar não está "voltando"
+                now = date.today()
+                data |= {"back_last": now.isoformat(), "back_year": now.year}
         steps.clean(data, db.settings())
         if "summary_time" in data:
             from .store import _check_time
